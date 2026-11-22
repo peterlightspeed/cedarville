@@ -81,6 +81,16 @@ async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+  const next = $('#next') || $('#dnext');
+  if ((e.key === 'Enter' || e.key === ' ') && next) { e.preventDefault(); next.click(); return; }
+  const opts = $$('.opt:not([disabled])');
+  if (!opts.length) return;
+  const k = e.key.toLowerCase(), i = '1234'.includes(k) && k.length === 1 ? '1234'.indexOf(k) : 'abcd'.includes(k) && k.length === 1 ? 'abcd'.indexOf(k) : -1;
+  if (i >= 0 && opts[i]) { e.preventDefault(); opts[i].click(); }
+});
+
 // ---------------------------------------------------------------- campaign tag + anonymous funnel counters
 // A visitor from an ad arrives with ?utm_source=...&utm_campaign=... . We remember the FIRST tag and send it with
 // sign-up so you can see which ads bring parents who actually pay. No cookies, no IDs, no third-party trackers.
@@ -119,7 +129,8 @@ function tone(freqs, dur = 0.14) {
 }
 const sfx = { good: () => tone([523, 659, 784]), bad: () => tone([300, 240], 0.18), win: () => tone([523, 659, 784, 1047], 0.15), tap: () => tone([440], 0.06) };
 
-let cachedVoice = null;
+const SYN = 'speechSynthesis' in window;
+let cachedVoice = null, voicesReady = false, primed = false, speakToken = 0;
 function pickVoice() {
   try {
     const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
@@ -127,20 +138,53 @@ function pickVoice() {
     return vs.sort((a, b) => rank(b) - rank(a))[0] || null;
   } catch { return null; }
 }
-if ('speechSynthesis' in window) { try { speechSynthesis.onvoiceschanged = () => { cachedVoice = pickVoice(); }; } catch { /* ignore */ } }
-// Reads text aloud. Emoji are removed (otherwise the voice says "star" and "party popper").
-function speak(text, { force = false } = {}) {
-  if (!('speechSynthesis' in window) || !S.sound || (!S.voice && !force)) return;
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').trim());
-    cachedVoice = cachedVoice || pickVoice();
-    if (cachedVoice) u.voice = cachedVoice;
-    u.rate = 0.88; u.pitch = 1.12; u.lang = (cachedVoice && cachedVoice.lang) || 'en-GB';
-    speechSynthesis.speak(u);
-  } catch { /* ignore */ }
+function loadVoices() {
+  if (!SYN) return;
+  try { const v = speechSynthesis.getVoices(); if (v && v.length) { voicesReady = true; cachedVoice = pickVoice(); } } catch { /* ignore */ }
 }
-function stopSpeaking() { try { 'speechSynthesis' in window && speechSynthesis.cancel(); } catch { /* ignore */ } }
+if (SYN) { loadVoices(); try { speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch { speechSynthesis.onvoiceschanged = loadVoices; } }
+// Browsers keep the voice engine asleep until the first tap, and the first sentence is often lost. Wake it on the very first touch.
+function primeVoice() {
+  if (!SYN || primed) return;
+  primed = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* ignore */ }
+  loadVoices();
+}
+['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, primeVoice, { once: true, capture: true, passive: true }));
+
+// Reads text aloud. Emoji are removed (otherwise the voice says "star" and "party popper").
+function speak(text, { force = false, onstart, onend } = {}) {
+  if (!SYN || !S.sound || (!S.voice && !force)) return;
+  const clean = String(text).replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  const token = ++speakToken;                                  // a newer sentence replaces an older one
+  const go = (tries = 0) => {
+    if (token !== speakToken) return;
+    if (!voicesReady && tries < 15) { loadVoices(); setTimeout(() => go(tries + 1), 100); return; }  // wait (up to 1.5 s) for voices instead of dropping the sentence
+    voicesReady = true;  // if none ever appeared this device has no voice list: stop waiting and use the default voice, so later questions are instant
+    const say = () => {
+      if (token !== speakToken) return;
+      try {
+        const u = new SpeechSynthesisUtterance(clean);
+        if (cachedVoice) u.voice = cachedVoice;
+        u.rate = 0.88; u.pitch = 1.12; u.lang = (cachedVoice && cachedVoice.lang) || 'en-US';
+        u.onstart = onstart; u.onend = onend; u.onerror = onend;
+        speechSynthesis.speak(u);
+      } catch { /* ignore */ }
+    };
+    try {
+      if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(say, 90); } else say();  // Chrome drops a sentence spoken in the same instant as a cancel
+    } catch { /* ignore */ }
+  };
+  go();
+}
+function stopSpeaking() { speakToken++; try { SYN && speechSynthesis.cancel(); } catch { /* ignore */ } }
+const optionsSpeech = (q) => `${q.prompt}. ${q.options.map((o, i) => `${'ABCD'[i]}. ${o}`).join('. ')}`;
+function readQuestion(q, force = false) {
+  const say = $('#say');
+  speak(optionsSpeech(q), { force, onstart: () => { const b = $('#say'); if (b) b.classList.add('speaking'); }, onend: () => { const b = $('#say'); if (b) b.classList.remove('speaking'); } });
+  return say;
+}
 
 function confetti() {
   const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
@@ -191,7 +235,7 @@ function render(html, { nav = null, bar = true } = {}) {
     </header>` : '';
   const tabs = nav ? `
     <nav class="tabs" aria-label="Main"><div class="inner">
-      ${[['home', '🏠', 'Home'], ['play', '🎮', 'Play'], feat('videos') && ['watch', '📺', 'Watch'], S.classes.length && ['class', '🏫', 'Class'], feat('cedar') && ['cedar', '🦉', 'Cedar']].filter(Boolean)
+      ${[['home', '🏠', 'Home'], ['play', '🎮', 'Play'], ['league', '🏆', 'League'], feat('videos') && ['watch', '📺', 'Watch'], S.classes.length && ['class', '🏫', 'Class'], feat('cedar') && ['cedar', '🦉', 'Cedar']].filter(Boolean)
         .map(([k, e, l]) => `<a class="tab ${nav === k ? 'on' : ''}" href="#/${k}" ${nav === k ? 'aria-current="page"' : ''}><span class="e">${e}${k === 'class' && S.todo ? `<i class="dot" aria-label="${S.todo} homework to do">${S.todo}</i>` : ''}</span>${l}</a>`).join('')}
     </div></nav>` : '';
   $app.innerHTML = `${top}<main class="screen" id="screen">${html}</main>${tabs}`;
@@ -301,6 +345,7 @@ async function googleDone(credential, mode) {
 
 const weekStrip = (week) => !week ? '' : `<div class="week" aria-label="Your week"><b>Your week</b><div class="wk">${week.map((w) => `<div class="wd ${w.done ? 'on' : ''}" aria-label="${w.done ? 'quiz done' : 'not yet'}"><span>${w.done ? '🔥' : '·'}</span><small>${'SMTWTFS'[new Date(w.day + 'T12:00:00').getDay()]}</small></div>`).join('')}</div></div>`;
 
+const siteLink = (cls = 'link') => `<a class="${cls}" href="${SITE}index.html"${native ? ' target="_blank" rel="noopener"' : ''}>🏫 Back to the school website</a>`;
 const brand = (big = false) => `<div class="brand ${big ? 'big' : ''}"><img src="icons/school-logo.png" alt="Cedarville Private Schools logo" width="${big ? 84 : 48}" height="${big ? 84 : 48}"><span>Cedarville Private Schools</span></div>`;
 
 // ---------------------------------------------------------------- screens
@@ -395,9 +440,8 @@ function demoQuestion() {
     <div class="card qcard"><div class="visual ${[...q.visual].length > 6 ? 'small' : ''}" aria-hidden="true">${esc(q.visual)}</div>
       <div class="qtext">${esc(q.prompt)}</div><button class="btn ghost small speak" id="say">🔊 Read to me</button></div>
     <div class="opts">${q.options.map((o) => `<button class="opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div><div id="fb"></div>`, { bar: false });
-  const readQ = () => speak(`${q.prompt}. ${q.options.join('. ')}`);
-  $('#say').addEventListener('click', readQ);
-  setTimeout(readQ, 350);
+  $('#say').addEventListener('click', () => readQuestion(q, true));
+  setTimeout(() => readQuestion(q), 40);
   $$('.opt').forEach((b) => b.addEventListener('click', () => {
     stopSpeaking();
     const ok = b.dataset.o === q.answer; D.correct += ok;
@@ -430,7 +474,8 @@ function who() {
       ${S.children.map((c) => `<button data-id="${c.id}"><span class="av">${esc(c.avatar)}</span>${esc(c.name)}</button>`).join('')}
       <button data-add><span class="av">➕</span>Add a child</button>
     </div>
-    <p class="center" style="margin-top:24px"><button class="link" data-act="grownups">🔒 Grown-ups area</button></p>`, { bar: false });
+    <p class="center" style="margin-top:24px"><button class="link" data-act="grownups">🔒 Grown-ups area</button></p>
+    <p class="center">${siteLink()}</p>`, { bar: false });
   $$('[data-id]').forEach((b) => b.addEventListener('click', () => { sfx.tap(); pickChild(Number(b.dataset.id)); location.hash = '#/home'; }));
   $('[data-add]').addEventListener('click', () => { location.hash = '#/addchild'; });
 }
@@ -474,7 +519,8 @@ function addChild() {
 async function home() {
   const c = child();
   let d;
-  try { [d] = await Promise.all([api('/learn/daily?child_id=' + c.id), ensureClasses(true)]); }
+  let lg = null;
+  try { [d, , lg] = await Promise.all([api('/learn/daily?child_id=' + c.id), ensureClasses(true), api('/league?child_id=' + c.id).catch(() => null)]); }
   catch (e) { return fail(e); }
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -489,6 +535,7 @@ async function home() {
       <div class="e">${d.already_done ? '🏆' : '🎯'}</div>
     </button>
     ${S.todo ? `<a class="hwcard" href="#/class"><span class="e">📚</span><span class="grow"><b>${S.todo} homework to do</b><br><small>${esc(S.assignments.find((x) => !x.done).title)} · ${esc(S.assignments.find((x) => !x.done).class_name)}</small></span><span class="go">Open ➜</span></a>` : ''}
+    ${lg && lg.opted_in ? `<a class="lgchip" href="#/league"><span class="e">${lg.tier.emoji}</span><span class="grow"><b>${esc(lg.tier.name)} League</b>${lg.me ? ` · you're #${lg.me.rank}` : ''}<br><small>${lg.days_left === 0 ? 'Last day!' : lg.days_left + ' day' + (lg.days_left === 1 ? '' : 's') + ' left this week'}</small></span><span class="go">Open ➜</span></a>` : ''}
     ${weekStrip(d.week)}
     <div class="tiles">
       <button class="tile c0 ${feat('videos') || feat('cedar') ? '' : 'wide'}" data-go="play"><span class="e">🎮</span>Play & Practise<small>Pick a subject</small></button>
@@ -496,7 +543,8 @@ async function home() {
       ${feat('cedar') ? '<button class="tile c4" data-go="cedar"><span class="e">🦉</span>Ask Cedar<small>Your owl friend</small></button>' : ''}
       <button class="tile c3 ${(feat('videos') ? 1 : 0) + (feat('cedar') ? 1 : 0) === 1 ? 'wide' : ''}" data-go="stars"><span class="e">🏅</span>My Stars<small>${c.stars} ⭐ · best streak ${c.best_streak} 🔥</small></button>
     </div>
-    <p class="center" style="margin-top:18px"><button class="btn ghost small" id="tour">🧭 Take the tour</button></p>`, { nav: 'home' });
+    <p class="center" style="margin-top:18px"><button class="btn ghost small" id="tour">🧭 Take the tour</button></p>
+    <p class="center" style="margin-top:6px">${siteLink()}</p>`, { nav: 'home' });
   if (store.get('cedar_tour_off') !== '1' && !store.get('cedar_tour_' + c.id)) setTimeout(() => { if (location.hash === '#/home' || location.hash === '' || location.hash === '#/') startTour(); }, 900);
   $('#tour').addEventListener('click', startTour);
   $('#daily').addEventListener('click', () => {
@@ -545,7 +593,7 @@ async function play() {
 
 // ---------------------------------------------------------------- quiz
 function startQuiz(q) {
-  S.quiz = { ...q, i: 0, answers: [], marks: [], locked: false };
+  S.quiz = { ...q, i: 0, answers: [], marks: [], locked: false, main: q.questions.length, missed: [], combo: 0 };
   showQuestion();
 }
 
@@ -556,13 +604,14 @@ function showQuestion() {
   render(`
     <div class="qtop">
       <button class="iconbtn" id="quit" aria-label="Stop quiz">✖</button>
-      <div class="dots" aria-label="Question ${Q.i + 1} of ${Q.questions.length}">
-        ${Q.questions.map((_, i) => `<i class="${Q.marks[i] || (i === Q.i ? 'now' : '')}"></i>`).join('')}
+      <div class="dots" aria-label="Question ${Math.min(Q.i + 1, Q.main)} of ${Q.main}">
+        ${Q.questions.slice(0, Q.main).map((_, i) => `<i class="${Q.marks[i] || (i === Q.i ? 'now' : '')}"></i>`).join('')}
       </div>
       <button class="vpill" data-act="voice" aria-pressed="${S.voice}">${S.voice ? '🗣 Voice on' : '🤐 Voice off'}</button>
     </div>
     ${Q.kind === 'assignment' ? `<div class="hwbanner">📚 <b>${esc(Q.title)}</b>${Q.instructions && Q.i === 0 ? `<br><span>${esc(Q.instructions)}</span>` : ''}</div>` : ''}
-    <div class="qcount">Question ${Q.i + 1} of ${Q.questions.length}</div>
+    <div class="qcount">${q.retry ? '🔁 Let\'s try that one again!' : `Question ${Q.i + 1} of ${Q.main}`}</div>
+    <div class="kbhint">⌨️ Tip: press A, B, C… or 1, 2, 3… then Enter</div>
     <div class="card qcard slide">
       ${q.visual ? `<div class="visual ${long ? 'small' : ''}" aria-hidden="true">${esc(q.visual)}</div>` : ''}
       <div class="qtext">${esc(q.prompt)}</div>
@@ -573,9 +622,8 @@ function showQuestion() {
     </div>
     <div id="fb"></div>`, { bar: true });
   $('#quit').addEventListener('click', () => { if (confirm('Stop this quiz?')) location.hash = '#/home'; });
-  const readQ = () => speak(`${q.prompt}. ${q.options.join('. ')}`);
-  $('#say').addEventListener('click', readQ);
-  setTimeout(readQ, 350);  // reads every question aloud by itself (the Voice button turns it off)
+  $('#say').addEventListener('click', () => readQuestion(q, true));  // the button always works, even with Voice off
+  setTimeout(() => readQuestion(q), 40);                              // every question is read aloud the moment it appears
 
   $$('.opt').forEach((b) => b.addEventListener('click', async () => {
     if (Q.locked) return;
@@ -585,22 +633,25 @@ function showQuestion() {
     let r;
     try { r = await api('/learn/check', { method: 'POST', body: { child_id: c.id, question_id: q.id, answer, ...(Q.assignment_id ? { assignment_id: Q.assignment_id } : {}) } }); }
     catch (e) { Q.locked = false; $$('.opt').forEach((x) => (x.disabled = false)); $('#fb').innerHTML = toast('err', e.message); return; }
-    Q.answers.push({ question_id: q.id, answer });
-    Q.marks.push(r.correct ? 'ok' : 'no');
+    if (!q.retry) { Q.answers.push({ question_id: q.id, answer }); Q.marks.push(r.correct ? 'ok' : 'no'); Q.combo = r.correct ? Q.combo + 1 : 0; if (!r.correct) Q.missed.push(q); }
     b.classList.add(r.correct ? 'right' : 'wrong');
     if (!r.correct) $$('.opt').forEach((x) => { if (x.dataset.o === r.answer) x.classList.add('reveal'); });
     (r.correct ? sfx.good : sfx.bad)();
-    const last = Q.i === Q.questions.length - 1;
-    const cheer = r.correct ? pick(['Hooray! 🎉', 'Super! ⭐', 'Brilliant! 🌟', 'You got it! 👏']) : 'Good try! 💪';
+    const mainLast = !q.retry && Q.i === Q.main - 1;
+    const last = q.retry ? Q.i === Q.questions.length - 1 : (mainLast && Q.missed.length === 0);
+    const cheer = q.retry && r.correct ? 'Now you know it! 🌟' : r.correct ? pick(['Hooray! 🎉', 'Super! ⭐', 'Brilliant! 🌟', 'You got it! 👏']) : 'Good try! 💪';
+    const combo = !q.retry && r.correct && Q.combo >= 2 ? `<div class="combo">🔥 ${Q.combo} in a row!</div>` : '';
+    if (Q.combo === 5) confetti();
     setTimeout(() => speak(r.correct ? `${cheer} ${r.explanation}` : `${cheer} The answer is ${r.answer}. ${r.explanation}`), 450);
     $('#fb').innerHTML = `
       <div class="feedback ${r.correct ? 'good' : 'try'}" role="status">${owl(r.correct ? 'happy' : 'sad')}
-        <div><b>${cheer}</b><br>${esc(r.explanation)}</div></div>
-      <button class="btn block ${last ? 'sun' : ''}" id="next" style="margin-top:14px">${last ? 'See my stars! ⭐' : 'Next ➜'}</button>`;
+        <div><b>${cheer}</b><br>${esc(r.explanation)}${combo}</div></div>
+      <button class="btn block ${last ? 'sun' : ''}" id="next" style="margin-top:14px">${last ? 'See my stars! ⭐' : mainLast ? 'Try the tricky ones again 🔁' : 'Next ➜'}</button>`;
     $('#next').scrollIntoView({ behavior: 'smooth', block: 'center' });
     $('#next').addEventListener('click', () => {
       Q.locked = false;
       if (last) return finishQuiz();
+      if (mainLast && Q.missed.length) { Q.questions.push(...Q.missed.map((m) => ({ ...m, retry: true }))); Q.missed = []; }  // missed ones come back once: learning, not scoring
       const go = () => { Q.i++; showQuestion(); };
       if (Date.now() - (S.lastBreak || S.started) > BREAK_AFTER_MS) breakCard(go); else go();
     });
@@ -695,6 +746,7 @@ function tourSteps() {
     { sel: null, t: 'Welcome to Cedarville Learning! 🦉', x: "I'm Cedar the owl. Let me show you around. It takes less than a minute!" },
     { sel: '#daily', t: "Today's Quiz 🎯", x: 'A brand-new 5-question quiz every day. It is always free. Finish it to earn stars and grow your streak!' },
     { sel: '[data-go=play]', t: 'Play & Practise 🎮', x: `Pick a subject and practise. Free: ${pr.free || '1 round a day'} in ${sub.free || 'a few subjects'}. Premium: ${(pr.premium || 'unlimited').toLowerCase()} practice in every subject.` },
+    { sel: 'a.tab[href="#/league"]', t: 'Weekly League 🏆', x: 'Race other children and computer buddies for stars each week and climb from Bronze to Diamond. A grown-up switches it on, and others only see a made-up nickname.' },
     feat('videos') && { sel: '[data-go=watch]', t: 'Watch & Learn 📺', x: 'Songs and videos chosen by teachers, in a safe player with no ads or comments. A few are Premium.' },
     feat('cedar') && { sel: '[data-go=cedar]', t: 'Ask Cedar 🦉', x: `I answer kids' questions in simple words. Free: ${ai.free || 'a few questions'}. Premium: ${ai.premium || 'many more'}.` },
     { sel: '[data-go=stars]', t: 'Stars & stickers 🏅', x: 'Every right answer earns stars. Collect stickers for star milestones and day streaks!' },
@@ -821,6 +873,44 @@ async function stars() {
     if (b.classList.contains('locked')) { $('#avmsg').innerHTML = toast('err', `Keep earning! You need ${b.dataset.need} stars for this buddy. You have ${c.stars}.`); sfx.bad(); return; }
     try { await api(`/children/${c.id}/avatar`, { method: 'PATCH', body: { avatar: b.dataset.av } }); await loadChildren(); sfx.win(); stars(); } catch (e) { $('#avmsg').innerHTML = toast('err', e.message); }
   }));
+}
+
+// ---------------------------------------------------------------- weekly league (global, anonymous nicknames)
+async function leaguePage() {
+  const c = child();
+  let d;
+  try { d = await api('/league?child_id=' + c.id); } catch (e) { return fail(e); }
+  if (!d.opted_in) {
+    render(`<div class="card center">${owl('happy').replace('class="owl"', 'class="owl big"')}<h1>Weekly League 🏆</h1>
+      <p>Race other children and computer buddies for stars. Climb from 🥉 Bronze to 👑 Diamond!</p>
+      <div class="lgsafe">🔒 <b>Safe by design:</b> others only see a made-up nickname, your buddy picture and a country flag. No real names, no chat, no photos.</div>
+      <p>A grown-up needs to switch the league on.</p><a class="btn grape block" href="#/grownups">Ask a grown-up 🔒</a></div>`, { nav: 'league' });
+    return;
+  }
+  const lw = d.last_week, key = `cedar_lg_${c.id}_${d.week_ends}`;
+  if (lw && lw.result === 'promoted' && !store.get(key)) { store.set(key, '1'); setTimeout(() => { sfx.win(); confetti(); }, 400); }
+  const note = !lw ? '' : lw.result === 'promoted' ? `<div class="ok">🎉 You finished in the top ${d.promote_top} last week and moved up from ${esc(lw.tier.name)}!</div>`
+    : lw.result === 'demoted' ? '<div class="lgnote">Last week was tough, and that\'s okay! You moved down a league. Play a little every day to climb back. 💪</div>'
+    : `<div class="lgnote">You stayed in the ${esc(lw.tier.name)} league. Keep going!</div>`;
+  let prev = null;
+  const rows = d.standings.map((r) => {
+    let head = '';
+    if (r.zone !== prev) {
+      if (r.zone === 'promote') head = `<li class="zonehead up">⬆️ Top ${d.promote_top} move up</li>`;
+      else if (r.zone === 'demote') head = `<li class="zonehead down">⬇️ Bottom ${d.demote_bottom} move down</li>`;
+      else if (prev) head = '<li class="zonehead mid">Staying in this league</li>';
+      prev = r.zone;
+    }
+    const rk = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank;
+    return `${head}<li class="lg ${r.zone || ''} ${r.me ? 'me' : ''} ${r.bot ? 'bot' : ''}"><span class="rk">${rk}</span><span class="av">${esc(r.avatar)}</span><span class="grow">${esc(r.name)} <span class="fl" title="${r.bot ? 'Computer buddy' : 'Country'}">${esc(r.flag)}</span>${r.me ? ' <b>(you)</b>' : ''}</span><b>${r.stars} ⭐</b></li>`;
+  }).join('');
+  render(`<div class="center"><h1>${d.tier.emoji} ${esc(d.tier.name)} League</h1>
+      <div class="ladder" aria-label="Leagues">${d.tiers.map((t) => `<span class="${t.index === d.tier.index ? 'on' : ''}" title="${esc(t.name)}">${t.emoji}</span>`).join('<i>›</i>')}</div>
+      <p class="muted" style="margin:6px 0">${d.days_left === 0 ? 'Last day of the week!' : `${d.days_left} day${d.days_left === 1 ? '' : 's'} left`} · You are playing as <b>${esc(d.nickname)}</b> ${esc(d.flag)}</p></div>
+    ${note}
+    <div class="card"><ol class="board lgboard">${rows}</ol>
+      <p class="muted center" style="font-size:.82rem;margin:10px 0 0">🤖 are computer buddies. They keep the league lively until more children join and fade away as real players arrive. <b>${d.players}</b> real ${d.players === 1 ? 'child plays' : 'children play'} in your league this week.</p></div>
+    <p class="muted center" style="font-size:.85rem">Stars come from finishing quizzes, not from speed. No stars this week? No problem, you just stay where you are. 💛</p>`, { nav: 'league' });
 }
 
 // ---------------------------------------------------------------- class: homework + leaderboard
@@ -988,6 +1078,36 @@ async function wireClassCard() {
   });
 }
 
+let countriesCache = null;
+const leagueCard = () => `<div class="card"><h2>🌍 Weekly League</h2>
+  <p class="muted" style="margin-top:0">Children race for stars against other children and computer buddies, and climb from 🥉 Bronze to 👑 Diamond each week. <b>Other children only ever see a made-up nickname (like "Brave Zebra 42"), your child's buddy picture, a country flag and weekly stars.</b> Never a real name, no chat, no photos. Switch it off any time and the league data is erased.</p>
+  <div id="lmsg"></div><div id="llist"></div>
+  ${S.children.length ? `<details style="margin-top:10px"><summary><b>Switch it on for a child</b></summary>
+    <label for="lchild">Which child?</label><select id="lchild">${S.children.map((c) => `<option value="${c.id}">${esc(c.avatar)} ${esc(c.name)}</option>`).join('')}</select>
+    <label for="lcountry">Which flag should show?</label><select id="lcountry"></select>
+    <label class="check"><input id="lagree" type="checkbox"><span>I am the parent or guardian, and I agree that my child's nickname, buddy picture, flag and weekly stars are shown to other children in the league.</span></label>
+    <button class="btn small" id="ljoin">Switch on</button></details>` : '<p class="muted">Add a child first.</p>'}</div>`;
+
+async function wireLeagueCard() {
+  try { if (!countriesCache) countriesCache = (await api('/league/countries')).countries; } catch { /* the form simply stays empty */ }
+  const sel = $('#lcountry');
+  if (sel && countriesCache) sel.innerHTML = countriesCache.map((c) => `<option value="${c.code}">${c.flag} ${esc(c.name)}</option>`).join('');
+  const list = async () => {
+    const box = $('#llist'); if (!box) return;
+    const rows = [];
+    for (const c of S.children) { try { const st = await api('/league/status?child_id=' + c.id); if (st.opted_in) rows.push({ c, st }); } catch { /* skip */ } }
+    box.innerHTML = rows.map(({ c, st }) => `<div class="hwrow"><span class="e">${esc(c.avatar)}</span><span class="grow"><b>${esc(c.name)}</b> is in the ${esc(st.tier.emoji)} ${esc(st.tier.name)} league as <b>${esc(st.nickname)}</b> ${esc(st.flag)}</span><button class="link" data-lv="${c.id}">Switch off</button></div>`).join('');
+    $$('[data-lv]', box).forEach((b) => b.addEventListener('click', async () => { if (!confirm('Take this child out of the league and erase their league data?')) return; await api('/league/' + b.dataset.lv, { method: 'DELETE' }); list(); }));
+  };
+  list();
+  if ($('#ljoin')) $('#ljoin').addEventListener('click', async () => {
+    const m = $('#lmsg');
+    if (!$('#lagree').checked) { m.innerHTML = toast('err', 'Please tick the box to agree first.'); return; }
+    try { const r = await api('/league/join', { method: 'POST', body: { child_id: Number($('#lchild').value), country: $('#lcountry').value } }); m.innerHTML = toast('ok', `Switched on! They will play as ${r.nickname} ${r.flag}`); sfx.win(); list(); }
+    catch (e) { m.innerHTML = toast('err', e.message); }
+  });
+}
+
 const roleCard = () => {
   const ts = S.user.teacher_status, staff = S.user.is_admin || S.user.staff_role === 'codes';
   return `<div class="card"><h2>👩‍🏫 For school staff</h2><div id="rmsg"></div>
@@ -1031,7 +1151,7 @@ async function grownups(query = '') {
       <p>${premium ? `⭐ <b>Premium</b> is active${pstat && pstat.valid_until ? ' until <b>' + new Date(pstat.valid_until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '</b>' : ''}.` : 'You are on the <b>Free</b> plan.'}</p>
       ${premium && pstat && pstat.valid_until && (new Date(pstat.valid_until) - Date.now()) < 7 * 864e5 ? '<div class="err" style="background:#fff4d6;color:#7a5a00">⏰ Premium ends soon. Renew below so learning never pauses.</div>' : ''}
       ${premium ? '' : '<p class="muted" style="margin:0 0 10px">Premium unlocks every subject, unlimited practice, all videos, more Cedar chats and progress insights.</p><a class="btn sun small" href="#/upgrade">⭐ See Premium</a> '}
-      <a class="btn ghost small" href="#/home">← Back to the fun</a>
+      <a class="btn ghost small" href="#/home">← Back to the fun</a> ${siteLink('btn ghost small')}
     </div>
     <div class="card"><h2>Progress this week</h2>
       ${S.children.length ? S.children.map((c, i) => progressCard(c, prog[i])).join('') : '<p class="muted">No children yet.</p>'}
@@ -1044,7 +1164,7 @@ async function grownups(query = '') {
       <a class="btn sun block" href="#/upgrade">${premium ? 'Extend Premium' : '⭐ Choose a plan'}</a><p></p>
       <p class="muted" style="font-size:.85rem">Secure payment by Paystack (card, bank transfer, USSD). We never see your card details. Each payment adds time to Premium; renew whenever you like. It does not renew by itself.</p>
     </div>
-    ${classCard()}${roleCard()}
+    ${classCard()}${leagueCard()}${roleCard()}
     <div class="card"><h2>Account & safety</h2><div id="amsg2"></div>
       <button class="btn mint small" id="sharebtn">💬 Tell another parent</button> ${installBtn()} <a class="btn ghost small" href="#/install">How to install</a>
       ${S.user.has_password ? `<details style="margin-top:12px"><summary><b>Change password</b></summary>
@@ -1091,7 +1211,7 @@ async function grownups(query = '') {
     try { const r = await api('/payments/checkout', { method: 'POST', body: { plan_code: b.dataset.plan } }); location.href = r.authorization_url; }
     catch (e) { $('#msg').innerHTML = toast('err', e.message); b.disabled = false; }
   }));
-  wireClassCard(); wireRoleCard();
+  wireClassCard(); wireLeagueCard(); wireRoleCard();
   if (params.get('go') === 'upgrade') { location.hash = '#/upgrade'; return; }
 }
 
@@ -1152,6 +1272,7 @@ async function route() {
     case 'cedar': return cedar();
     case 'stars': return stars();
     case 'class': return classPage();
+    case 'league': return leaguePage();
     default: return home();
   }
 }

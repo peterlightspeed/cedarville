@@ -219,3 +219,33 @@ class CodeRedemption(SQLModel, table=True):
     user_id: int = Field(index=True)
     days: int
     redeemed_at: datetime = Field(default_factory=utcnow)
+
+
+class LeagueProfile(SQLModel, table=True):
+    """A child who a PARENT has opted into the global weekly league. Shows only a made-up nickname, buddy and country flag."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    child_id: int = Field(unique=True, index=True)
+    nickname: str = Field(max_length=40)
+    country: str = Field(default="XX", max_length=2)
+    tier: int = 0  # 0 Bronze .. 4 Diamond
+    joined_at: datetime = Field(default_factory=utcnow)
+
+
+class LeagueGroup(SQLModel, table=True):
+    """One week's league table: up to 20 children of the same age band and tier."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    week_start: date = Field(index=True)
+    tier: int
+    band: str = Field(max_length=8)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class LeagueMember(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    child_id: int = Field(index=True)
+    week_start: date = Field(index=True)
+    group_id: int = Field(index=True)
+    tier: int = 0
+    result: str | None = Field(default=None, max_length=10)  # promoted | demoted | stayed, set once the week is over

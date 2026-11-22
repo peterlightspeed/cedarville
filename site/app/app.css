@@ -320,3 +320,18 @@ details summary { cursor: pointer; padding: 4px 0; }
 .bar { height: 12px; background: #e3ecfb; border-radius: 8px; overflow: hidden; margin: 6px 0 2px; } .bar i { display: block; height: 100%; background: var(--mint); border-radius: 8px; } .bar i.low { background: var(--coral); }
 textarea { font: inherit; }
 input[type=date] { font: inherit; width: 100%; padding: 14px 16px; border-radius: 16px; border: 3px solid #d7e4fa; background: #fff; color: var(--ink); min-height: 54px; }
+
+/* ===================== v9: league, voice cue, quiz extras ===================== */
+.btn.speaking, .speak.speaking { animation: speakpulse 1s ease-in-out infinite; }
+@keyframes speakpulse { 50% { box-shadow: 0 0 0 6px rgba(26,86,219,.25), 0 6px 0 var(--blue-dark); } }
+.kbhint { text-align: center; font-size: .8rem; color: var(--muted); margin: -2px 0 8px; } @media (pointer: coarse) { .kbhint { display: none; } }
+.combo { margin-top: 4px; font-weight: 700; color: #c2410c; }
+.lgchip { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); background: #fff; border-radius: 22px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 6px 0 #8b5cf6, 0 10px 24px rgba(0,0,0,.08); }
+.lgchip .e { font-size: 34px; } .lgchip .go { font-weight: 700; color: var(--grape); }
+.lgsafe { background: #eaf3ff; border-radius: 16px; padding: 10px 12px; font-size: .92rem; text-align: left; margin: 10px 0; box-shadow: inset 0 0 0 2px #c9d8f5; }
+.lgnote { background: #f1ecff; border-radius: 16px; padding: 10px 14px; margin: 10px 0; font-weight: 500; }
+.ladder { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 1.5rem; } .ladder span { opacity: .35; filter: grayscale(.6); } .ladder span.on { opacity: 1; filter: none; transform: scale(1.35); } .ladder i { font-style: normal; color: var(--muted); font-size: 1rem; }
+.lgboard li.lg.promote { background: #e9fbf2; } .lgboard li.lg.demote { background: #fff0ee; } .lgboard li.lg.me { box-shadow: inset 0 0 0 3px var(--sun); background: #fff4d6; }
+.lgboard li.bot { opacity: .8; } .lgboard .fl { font-size: 1.05rem; }
+.lgboard .zonehead { list-style: none; font-size: .8rem; font-weight: 700; padding: 6px 4px 2px; color: var(--muted); }
+.lgboard .zonehead.up { color: #17613f; } .lgboard .zonehead.down { color: #b4412f; }

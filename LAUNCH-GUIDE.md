@@ -19,7 +19,21 @@ call-to-action on the Learning Hub page (it used to say "coming soon").
 > lives in `site/`. Deploy from `site/` and delete the root copies once you've confirmed (otherwise you'll
 > edit the wrong one).
 
-## 🆕 What's new in this version (v8)
+## 🆕 What's new in this version (v9)
+
+**The voice now speaks the moment a question appears.** Cause of the old delay: browsers keep the speech engine asleep until the first tap, and on many devices (Chromebooks especially) the first sentence is lost while the list of voices is still loading. Chrome also drops a sentence that is spoken in the same instant as a "cancel". The app now wakes the speech engine on the very first touch, waits for the voices (instead of skipping the sentence), picks a friendly English voice, never speaks in the same instant as a cancel, and starts reading about 40 milliseconds after the question shows. It also reads the options as "A… B… C…", matching the letter buttons, the **Read to me** button always works (even if Voice is switched off), and the button pulses while it is speaking.
+I tested this with a stand-in speech engine that copies the late-loading behaviour: speech began 13 ms after the question appeared. I can't test a real speaker here, so if a particular device is still silent: raise the device volume, make sure the browser tab isn't muted, and on a Chromebook check Settings → Accessibility → Text-to-speech has an English voice installed.
+
+**Weekly League (like Duolingo's):** 🥉 Bronze → 🥈 Silver → 🥇 Gold → 💎 Sapphire → 👑 Diamond. Each week children are grouped (up to 20, same age band, same league). The **top 5 move up** and the **bottom 3 move down**; a child who didn't play that week simply stays (a rest week, so nobody is punished for a holiday). A new **🏆 League** tab shows the table with the up and down zones, a ladder, days left, and a celebration when you move up.
+- **Children from other countries:** each child shows a **country flag** that the parent chooses (or a neutral 🌍). The list covers 30 countries, mostly in Africa, plus the UK, US, Canada, India, the Gulf and more.
+- **Safety:** a **parent switches it on** (Grown-ups → Weekly League, with a tick-box consent). Other children see only a **made-up nickname** ("Brave Zebra 42"), the child's buddy picture, the flag and weekly stars. Never a real name, no profile, no photo, no chat. Switching it off erases the child's league data. Your class leaderboard stays separate and private to the class.
+- **About the 🤖 computer buddies:** a new app doesn't have enough real children for a lively league, so each league is topped up to 15 with computer players that are clearly labelled. They fade away as real children join. I didn't pass them off as real people. When you have hundreds of players, real leagues fill by themselves.
+
+**Quiz improvements:** missed questions come back **once** at the end ("Let's try that one again!"), like Duolingo, for learning only (they don't change the score or stars); a "🔥 3 in a row!" combo; keyboard shortcuts on laptops and Chromebooks (press **A–D** or **1–4**, then **Enter**); the progress bar and question counter stay tidy during the retry round.
+
+**Back to the school website:** a "🏫 Back to the school website" link now sits on the Home screen, the "Who is playing?" screen and the Grown-ups area.
+
+## 🆕 What was new in v8
 
 **For children:** every question is now **read aloud automatically** (a 🗣 Voice button in each quiz turns it off, and 🔊 in the top bar mutes everything), and answers, results and the tour are spoken too.
 Calmer, clearer screens: lettered answer buttons (A/B/C), a blinking mascot, smoother transitions, buddies to **unlock with stars** (never for sale, so nobody feels left out and nobody rushes for a prize).
@@ -289,7 +303,7 @@ cp -a cedarville-main "cedarville-main.backup-$(date +%F)"
 
 # 2. unzip the new version into a temporary folder
 rm -rf /tmp/cedar-new && mkdir /tmp/cedar-new
-unzip -q ~/Downloads/cedarville-learning-v8.zip -d /tmp/cedar-new
+unzip -q ~/Downloads/cedarville-learning-v9.zip -d /tmp/cedar-new
 
 # 3. PREVIEW — lists files that differ or are new; changes nothing
 diff -rq /tmp/cedar-new/cedarville-main cedarville-main | less
@@ -301,7 +315,7 @@ cp -a /tmp/cedar-new/cedarville-main/. cedarville-main/
 cd cedarville-main/backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q                                   # expect: 83 passed
+pytest -q                                   # expect: 95 passed
 cp -n .env.example .env                     # never overwrites an .env you already have
 uvicorn app.main:app --reload --port 8000   # leave running
 
@@ -336,7 +350,7 @@ Notes:
 - Show/hide password, "Add to home screen" button, forgot-password contact line.
 - Star pop on correct answers, better small-phone layout, screen-reader focus handling.
 
-**Tests:** 83 backend tests (7 new for security) and a full browser walk-through including password change, account deletion and the break card, with zero CSP violations.
+**Tests:** 95 backend tests (7 new for security) and a full browser walk-through including password change, account deletion and the break card, with zero CSP violations.
 
 **Still to do (not in this release):** self-service password reset by email (needs an email service such as Resend or
 Brevo), Alembic migrations, and a live Neon/Paystack/AI test with your real keys. If you change your API domain,
@@ -372,7 +386,7 @@ cd site && npm install && npm start
 # open http://localhost:5000/app/
 ```
 
-Or run both with `./dev.sh`. API docs: http://localhost:8000/api/docs. Tests: `cd backend && pytest` (83 tests).
+Or run both with `./dev.sh`. API docs: http://localhost:8000/api/docs. Tests: `cd backend && pytest` (95 tests).
 With no `DATABASE_URL` it uses a local SQLite file, so you can try everything immediately.
 
 Free-plan limits (1 child, 1 practice round a day) and Premium unlocks work locally too. To test Premium
@@ -417,7 +431,7 @@ without paying, set `PAYSTACK_SECRET_KEY` to a Paystack **test** key and use Pay
   Data Protection Act and Google Play's Families Policy before publishing. Nothing here is legal advice.
 - **Database migrations:** tables are created automatically on startup. That is fine now; before you change the
   schema on a live database, add **Alembic** (as BACKEND-PLAN.md recommends) so you never lose data.
-- **Tested here:** 83 backend tests (accounts, quizzes, anti-cheating, limits, webhook security, AI privacy,
+- **Tested here:** 95 backend tests (accounts, quizzes, anti-cheating, limits, webhook security, AI privacy,
   admin) and a full browser walk-through on a phone-sized screen. **Not tested here:** a live Neon database
   (the connection code is standard SQLAlchemy/psycopg, but run `/api/health` after deploying), real Paystack
   payments, real AI replies, and the Android build (needs Android Studio on your machine).

@@ -18,7 +18,7 @@ from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token as g_id_token
 
 from app.models import (AIUsage, Assignment, AssignmentResult, Attempt, Child, ClassMember, Classroom, Question,
-                        Subscription, Transaction, User)
+                        LeagueMember, LeagueProfile, Subscription, Transaction, User)
 from app.security import create_token, hash_password, password_problem, verify_password
 
 log = logging.getLogger("cedarville.auth")
@@ -168,6 +168,8 @@ def delete_account(body: DeleteAccountIn, user: User = Depends(get_current_user)
         raise HTTPException(401, "That password is not right.")
     kids = session.exec(select(Child).where(Child.parent_id == user.id)).all()
     for k in kids:
+        session.exec(delete(LeagueMember).where(LeagueMember.child_id == k.id))
+        session.exec(delete(LeagueProfile).where(LeagueProfile.child_id == k.id))
         session.exec(delete(ClassMember).where(ClassMember.child_id == k.id))
         session.exec(delete(AssignmentResult).where(AssignmentResult.child_id == k.id))
         session.exec(delete(Attempt).where(Attempt.child_id == k.id))
