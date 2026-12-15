@@ -65,8 +65,9 @@ def test_password_not_stored_plain(client):
 def test_child_levels_and_free_limit(client, auth):
     c = make_child(client, auth, age=3)
     assert c["level"] == "tiny"
-    r = client.post("/api/children", json={"name": "Bo", "age": 7}, headers=auth)
-    assert r.status_code == 402  # free plan = 1 child
+    assert client.post("/api/children", json={"name": "Bo", "age": 7}, headers=auth).status_code == 201  # free plan = 2 children
+    r = client.post("/api/children", json={"name": "Cy", "age": 8}, headers=auth)
+    assert r.status_code == 402
 
 
 def test_children_are_private(client, auth):
@@ -140,7 +141,9 @@ def test_streak_continues_and_resets(client, auth):
     assert r["streak"] == 5
 
 
-def test_free_practice_limit_then_premium_unlocks(client, auth):
+def test_free_practice_limit_then_premium_unlocks(client, auth, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "free_practice_per_day", 1)  # the mechanism, whatever the default number is
     c = make_child(client, auth, age=5)
     p = client.get(f"/api/learn/practice?child_id={c['id']}&subject=letters", headers=auth).json()
     assert client.post("/api/learn/submit", json={"child_id": c["id"], "kind": "practice", "subject": "letters",
@@ -285,7 +288,9 @@ def test_checkout_uses_paystack(client, auth, monkeypatch):
 
 
 # ---------- AI ----------
-def test_ai_free_taster_then_premium_wall(client, auth):
+def test_ai_free_taster_then_premium_wall(client, auth, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "free_ai_per_day", 3)
     c = make_child(client, auth)
     st = client.get(f"/api/ai/status?child_id={c['id']}", headers=auth).json()
     assert st["premium"] is False and st["limit"] == 3 and st["left"] == 3
@@ -545,7 +550,8 @@ def test_locked_subjects_for_free_families(client, auth):
 def test_free_surprise_me_only_uses_free_subjects_and_5_questions(client, auth):
     c = make_child(client, auth, age=9)
     q = client.get(f"/api/learn/practice?child_id={c['id']}&count=10", headers=auth).json()
-    assert len(q["questions"]) == 5 and all(x["subject"] == "maths" for x in q["questions"])
+    from app.config import settings
+    assert len(q["questions"]) == 5 and all(x["subject"] in settings.free_subjects for x in q["questions"])
 
 
 def test_premium_unlocks_everything(client, auth):
@@ -582,10 +588,10 @@ def test_comparison_table_matches_real_limits(client, monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
     rows = {r["feature"]: r for r in client.get("/api/payments/plans").json()["comparison"]}
-    assert rows["Practice rounds"]["free"] == "1 a day" and rows["Practice rounds"]["premium"] == "Unlimited"
+    assert rows["Practice rounds"]["free"] == "3 a day" and rows["Practice rounds"]["premium"] == "Unlimited"
     assert "Maths" in rows["Practice subjects"]["free"]
-    assert rows["Cedar the Owl (AI helper)"]["free"] == "3 questions a day"
-    assert rows["Child profiles"]["free"] == "1"
+    assert rows["Cedar the Owl (AI helper)"]["free"] == "5 questions a day"
+    assert rows["Child profiles"]["free"] == "2"
 
 
 # ---------- v6: ad attribution, funnel stats, upgrade page data ----------

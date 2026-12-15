@@ -82,7 +82,14 @@ You get numbers back, such as `"would_send": 3`. The first call may take up to a
 5. In Ads Manager choose the objective **Leads** (enquiry form) or **Traffic**, and pick the pixel event that matches.
 6. Because you collect visitors' data in Nigeria, add a short cookie/privacy notice on the website (NDPA) before spending serious money.
 
-## 9. If something goes wrong
+## 9. New game features (nothing to set up, but good to know)
+- **Hearts ❤️:** 5 hearts, spent only in free *practice* rounds (never in the daily quiz, homework or tricky-ones practice). A round is never cut short. A heart refills every 15 minutes, and finishing a tricky-ones round wins one back. Premium families have unlimited hearts.
+- **Gems 💎:** earned by playing (1 per right answer, +2 for a perfect round, +5 for the daily quiz). Spend them in the **Shop** on a full heart refill (10 💎) or a **streak freeze** 🧊 (20 💎, up to 2) that saves the streak if one day is missed.
+- **Practise my tricky ones 🎯:** remembers each question a child got wrong and brings those back, then adds more from the subjects they find hardest. A question leaves the list the moment it is answered right. Always free.
+- **Friendlier free plan:** 2 child profiles, 3 practice rounds a day, 7 free subjects, 5 Cedar questions a day. If you ever typed your own `FREE_MAX_CHILDREN`, `FREE_PRACTICE_PER_DAY`, `FREE_SUBJECTS` or `FREE_AI_PER_DAY` in Render, those values win: change or delete them there to use the new defaults.
+- **League:** the computer buddies now score a bit lower, so a child who plays most days can reach the top 5. The League page has an **Invite friends** button (behind the grown-up check) that shares the app link by WhatsApp or the phone share sheet. More real children means fewer computer buddies, automatically.
+
+## 10. If something goes wrong
 | Problem | Fix |
 |---|---|
 | Workflow says `403` | `CRON_SECRET` in GitHub and Render are not exactly the same |

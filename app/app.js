@@ -26,7 +26,7 @@ const S = {
   classes: [], assignments: [], todo: 0, classesFor: null,
   features: (() => { try { return JSON.parse(store.get('cedar_features') || '{}'); } catch { return {}; } })(),
   gateUntil: 0, started: Date.now(), lastBreak: 0, installEvt: null,
-  quiz: null, inbox: { items: [], count: 0, at: 0 },
+  quiz: null, game: null, inbox: { items: [], count: 0, at: 0 },
 };
 const feat = (k) => !!(S.features && S.features[k]);
 async function refreshFeatures() {
@@ -261,6 +261,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'reload') { location.reload(); }
   else if (act === 'install') { installApp(); }
   else if (act === 'bell') { openInbox(); }
+  else if (act === 'shop') { if (S.game) openShop(); }
   else if (act === 'pwtoggle') { const i = $('#pw'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? '🙈 Hide password' : '👁 Show password'; }
   else if (act === 'sound') { S.sound = !S.sound; store.set('cedar_sound', S.sound ? 'on' : 'off'); if (!S.sound) stopSpeaking(); route(); }
   else if (act === 'voice') { S.voice = !S.voice; store.set('cedar_voice', S.voice ? 'on' : 'off'); if (!S.voice) stopSpeaking(); el.innerHTML = S.voice ? '🗣 Voice on' : '🤐 Voice off'; el.setAttribute('aria-pressed', S.voice); }
@@ -352,6 +353,68 @@ function chase(lb) {
   const above = [...lb.board].reverse().find((r) => r.stars > me.stars);
   return above ? `<p class="chase">Only <b>${above.stars - me.stars} ⭐</b> to catch up with <b>${esc(above.name)}</b>! 💪</p>` : '';
 }
+// ---------------------------------------------------------------- hearts, gems and weak spots
+const heartRow = (g) => g.unlimited_hearts ? '<span class="hearts" aria-label="Unlimited hearts">❤️ ∞</span>'
+  : `<span class="hearts" aria-label="${g.hearts} of ${g.max_hearts} hearts">${Array.from({ length: g.max_hearts }, (_, i) => `<i class="${i < g.hearts ? 'on' : ''}">${i < g.hearts ? '❤️' : '🤍'}</i>`).join('')}</span>`;
+const mins = (sec) => { const m = Math.ceil(sec / 60); return m <= 1 ? 'under a minute' : m + ' minutes'; };
+async function loadGame() {
+  const c = child(); if (!c) return null;
+  try { S.game = await api('/learn/status?child_id=' + c.id); } catch { /* keep the old numbers */ }
+  return S.game;
+}
+function gameStrip(g) {
+  if (!g) return '';
+  return `<div class="gamebar"><button class="gb" data-act="shop" aria-label="Hearts and gems">${heartRow(g)}${!g.unlimited_hearts && g.next_heart_in ? `<small>next in ${mins(g.next_heart_in)}</small>` : ''}</button>
+    <button class="gb gem" data-act="shop" aria-label="${g.gems} gems">💎 <b>${g.gems}</b></button>
+    ${g.freezes ? `<span class="gb" title="Streak freezes" aria-label="${g.freezes} streak freezes">🧊 <b>${g.freezes}</b></span>` : ''}
+    <button class="btn small sun gshop" data-act="shop">Shop</button></div>`;
+}
+function weakCard(g) {
+  if (!g || (!g.weak_count && !g.weak_subjects.length)) return '';
+  const names = g.weak_subjects.map((w) => `${w.emoji} ${esc(w.label)}`).join(' · ');
+  return `<button class="weakcard" id="weakgo"><span class="e">🎯</span><span class="grow"><b>Practise my tricky ones</b><br><small>${g.weak_count ? `${g.weak_count} question${g.weak_count === 1 ? '' : 's'} to get right` : 'Get stronger'}${names ? ' · ' + names : ''} · no hearts used</small></span><span class="go">Go ➜</span></button>`;
+}
+async function startWeak() {
+  const c = child();
+  try { const q = await api(`/learn/weak?child_id=${c.id}`); startQuiz({ kind: 'weak', subject: 'weak', questions: q.questions, title: 'Tricky ones' }); }
+  catch (e) { fail(e); }
+}
+function openShop(note = '') {
+  const g = S.game; if (!g) return;
+  const m = document.createElement('div'); m.className = 'modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Shop');
+  const full = g.unlimited_hearts || g.hearts >= g.max_hearts;
+  m.innerHTML = `<div class="box sheet"><div class="row"><h2 class="grow" style="margin:0">💎 Gem shop</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+    <p class="muted" style="margin:8px 0">You have <b>${g.gems} 💎</b>. Win gems by finishing quizzes!</p>${note ? `<div class="lgnote">${note}</div>` : ''}<div id="shopmsg"></div>
+    <div class="stack">
+      <div class="nrow static"><span class="e">❤️</span><span class="grow"><b>Refill all hearts</b><br><small>${heartRow(g)} ${full ? 'Already full' : 'They also refill by themselves'}</small></span><button class="btn small" data-buy="hearts" ${full || g.gems < g.refill_cost ? 'disabled' : ''}>${g.refill_cost} 💎</button></div>
+      <div class="nrow static"><span class="e">🧊</span><span class="grow"><b>Streak freeze</b><br><small>Saves your streak if you miss one day. You have ${g.freezes} of ${g.max_freezes}.</small></span><button class="btn small" data-buy="freeze" ${g.freezes >= g.max_freezes || g.gems < g.freeze_cost ? 'disabled' : ''}>${g.freeze_cost} 💎</button></div>
+      <div class="nrow static"><span class="e">🎯</span><span class="grow"><b>Practise tricky questions</b><br><small>Free, uses no hearts, and wins one back!</small></span><button class="btn small mint" data-buy="weak">Go</button></div>
+    </div></div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  m.addEventListener('click', async (e) => {
+    if (e.target === m || e.target.closest('[data-close]')) return close();
+    const b = e.target.closest('[data-buy]'); if (!b) return;
+    if (b.dataset.buy === 'weak') { close(); return startWeak(); }
+    try {
+      S.game = await api(b.dataset.buy === 'hearts' ? '/learn/refill-hearts' : '/learn/buy-freeze', { method: 'POST', body: { child_id: child().id } });
+      sfx.win(); close(); route();
+    } catch (err) { $('#shopmsg').innerHTML = toast('err', err.message); }
+  });
+  const first = $('[data-close]', m); if (first) first.focus();
+}
+
+// Invite friends (grown-up check first). Shares through the phone's share sheet, or WhatsApp on a computer.
+function shareApp() {
+  const url = (native ? SITE + 'app/' : new URL('./', location.href).href) + '?utm_source=friend_invite&utm_medium=share&utm_campaign=league';
+  const text = 'Join me on Cedarville Learning! 🎓 Fun daily quizzes, stars and a weekly league for kids.';
+  if (navigator.share) navigator.share({ title: 'Cedarville Learning', text, url }).catch(() => {});
+  else window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener');
+}
+const inviteCard = () => `<div class="card center"><h2>👫 Bring your friends!</h2><p class="muted" style="margin-top:0">The more real friends play, the more exciting your league gets. A grown-up can send the invite.</p><button class="btn mint" id="invite">Invite friends 🔒</button></div>`;
+
 function logout(expired = false) {
   S.token = null; S.user = null; S.children = []; S.childId = null; S.inbox = { items: [], count: 0, at: 0 };
   store.del('cedar_token'); store.del('cedar_child');
@@ -600,7 +663,7 @@ async function home() {
   const c = child();
   let d;
   let lg = null, cb = null;
-  try { [d, , lg] = await Promise.all([api('/learn/daily?child_id=' + c.id), ensureClasses(true), api('/league?child_id=' + c.id).catch(() => null)]); if (S.classes.length) cb = await api(`/learn/leaderboard?child_id=${c.id}&period=week`).catch(() => null); }
+  try { [d, , lg] = await Promise.all([api('/learn/daily?child_id=' + c.id), ensureClasses(true), api('/league?child_id=' + c.id).catch(() => null)]); if (S.classes.length) cb = await api(`/learn/leaderboard?child_id=${c.id}&period=week`).catch(() => null); await loadGame(); }
   catch (e) { return fail(e); }
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -609,12 +672,14 @@ async function home() {
     : c.streak > 1 ? `${greet}, ${esc(c.name)}! You're on a ${c.streak}-day streak! 🔥` : `${greet}, ${esc(c.name)}! Ready for today's quiz? 🎉`;
   render(`
     <div class="hello">${owl('happy')}<div class="bubble">${line}</div></div>
+    ${gameStrip(S.game)}
     <button class="big-cta ${d.already_done ? 'done' : ''}" id="daily">
       <div class="t">${d.already_done ? 'Today\'s quiz is done! ✅' : 'Today\'s Quiz'}</div>
       <div class="s">${d.already_done ? `You got ${d.result.correct} out of ${d.result.total} and earned ${d.result.stars} ⭐` : '5 quick questions · earn stars ⭐'}</div>
       <div class="e">${d.already_done ? '🏆' : '🎯'}</div>
     </button>
     ${S.todo ? `<a class="hwcard" href="#/class"><span class="e">📚</span><span class="grow"><b>${S.todo} homework to do</b><br><small>${esc(S.assignments.find((x) => !x.done).title)} · ${esc(S.assignments.find((x) => !x.done).class_name)}</small></span><span class="go">Open ➜</span></a>` : ''}
+    ${weakCard(S.game)}
     ${cb && !cb.hidden && cb.me ? `<a class="lgchip cls" href="#/class"><span class="e">🏫</span><span class="grow"><b>You're #${cb.me.rank} in ${esc(cb.class.name)}</b><br><small>${cb.me.rank === 1 ? 'Top of the class this week! 👑' : cb.members + ' friends · ' + cb.me.stars + ' ⭐ this week'}</small></span><span class="go">See ➜</span></a>` : ''}
     ${lg && lg.opted_in ? `<a class="lgchip" href="#/league"><span class="e">${lg.tier.emoji}</span><span class="grow"><b>${esc(lg.tier.name)} League</b>${lg.me ? ` · you're #${lg.me.rank}` : ''}<br><small>${lg.days_left === 0 ? 'Last day!' : lg.days_left + ' day' + (lg.days_left === 1 ? '' : 's') + ' left this week'}</small></span><span class="go">Open ➜</span></a>` : ''}
     ${weekStrip(d.week)}
@@ -628,6 +693,7 @@ async function home() {
     <p class="center" style="margin-top:6px">${siteLink()}</p>`, { nav: 'home' });
   if (store.get('cedar_tour_off') !== '1' && !store.get('cedar_tour_' + c.id)) setTimeout(() => { if (location.hash === '#/home' || location.hash === '' || location.hash === '#/') startTour(); }, 900);
   $('#tour').addEventListener('click', startTour);
+  if ($('#weakgo')) $('#weakgo').addEventListener('click', () => { sfx.tap(); startWeak(); });
   $('#daily').addEventListener('click', () => {
     if (d.already_done) { sfx.good(); confetti(); return; }
     startQuiz({ kind: 'daily', subject: 'mixed', questions: d.questions, title: 'Today\'s Quiz' });
@@ -652,9 +718,10 @@ function upsell(message) {
 async function play() {
   const c = child();
   let r;
-  try { r = await api('/learn/subjects?child_id=' + c.id); } catch (e) { return fail(e); }
+  try { [r] = await Promise.all([api('/learn/subjects?child_id=' + c.id), loadGame()]); } catch (e) { return fail(e); }
   render(`
     <h2>Pick something to play! 🎮</h2>
+    ${gameStrip(S.game)}${weakCard(S.game)}
     ${r.premium ? '' : `<p class="muted">Free practice rounds left today: <b>${r.practice_left}</b> ${r.practice_left ? '' : '— come back tomorrow!'}</p>`}
     ${r.subjects.some((x) => x.locked) ? '<a class="promo" href="#/plans">⭐ Premium unlocks every subject and unlimited practice →</a>' : ''}
     <div class="tiles">
@@ -668,13 +735,16 @@ async function play() {
     try {
       const q = await api(`/learn/practice?child_id=${c.id}${sub ? '&subject=' + encodeURIComponent(sub) : ''}`);
       startQuiz({ kind: 'practice', subject: q.subject, questions: q.questions, title: sub ? (r.subjects.find((s) => s.key === sub) || {}).label : 'Surprise Me' });
-    } catch (e) { fail(e); }
+    } catch (e) { if (e.status === 409) { await loadGame(); openShop('You are out of hearts! 💔 Refill them, wait a little, or practise tricky questions (free).'); } else fail(e); }
   }));
+  if ($('#weakgo')) $('#weakgo').addEventListener('click', () => { sfx.tap(); startWeak(); });
 }
 
 // ---------------------------------------------------------------- quiz
 function startQuiz(q) {
-  S.quiz = { ...q, i: 0, answers: [], marks: [], locked: false, main: q.questions.length, missed: [], combo: 0 };
+  const g = S.game;
+  S.quiz = { ...q, i: 0, answers: [], marks: [], locked: false, main: q.questions.length, missed: [], combo: 0,
+    hearts: q.kind === 'practice' && g && !g.unlimited_hearts ? g.hearts : null };
   showQuestion();
 }
 
@@ -688,6 +758,7 @@ function showQuestion() {
       <div class="dots" aria-label="Question ${Math.min(Q.i + 1, Q.main)} of ${Q.main}">
         ${Q.questions.slice(0, Q.main).map((_, i) => `<i class="${Q.marks[i] || (i === Q.i ? 'now' : '')}"></i>`).join('')}
       </div>
+      ${Q.hearts !== null ? `<span class="pill" id="hpill" aria-label="${Q.hearts} hearts left">${'❤️'.repeat(Q.hearts) || '🤍'}</span>` : ''}
       <button class="vpill" data-act="voice" aria-pressed="${S.voice}">${S.voice ? '🗣 Voice on' : '🤐 Voice off'}</button>
     </div>
     ${Q.kind === 'assignment' ? `<div class="hwbanner">📚 <b>${esc(Q.title)}</b>${Q.instructions && Q.i === 0 ? `<br><span>${esc(Q.instructions)}</span>` : ''}</div>` : ''}
@@ -714,13 +785,13 @@ function showQuestion() {
     let r;
     try { r = await api('/learn/check', { method: 'POST', body: { child_id: c.id, question_id: q.id, answer, ...(Q.assignment_id ? { assignment_id: Q.assignment_id } : {}) } }); }
     catch (e) { Q.locked = false; $$('.opt').forEach((x) => (x.disabled = false)); $('#fb').innerHTML = toast('err', e.message); return; }
-    if (!q.retry) { Q.answers.push({ question_id: q.id, answer }); Q.marks.push(r.correct ? 'ok' : 'no'); Q.combo = r.correct ? Q.combo + 1 : 0; if (!r.correct) Q.missed.push(q); }
+    if (!q.retry) { Q.answers.push({ question_id: q.id, answer }); Q.marks.push(r.correct ? 'ok' : 'no'); Q.combo = r.correct ? Q.combo + 1 : 0; if (!r.correct) { Q.missed.push(q); if (Q.hearts) { Q.hearts--; const hp = $('#hpill'); if (hp) hp.textContent = '❤️'.repeat(Q.hearts) || '🤍'; } } }
     b.classList.add(r.correct ? 'right' : 'wrong');
     if (!r.correct) $$('.opt').forEach((x) => { if (x.dataset.o === r.answer) x.classList.add('reveal'); });
     (r.correct ? sfx.good : sfx.bad)();
     const mainLast = !q.retry && Q.i === Q.main - 1;
     const last = q.retry ? Q.i === Q.questions.length - 1 : (mainLast && Q.missed.length === 0);
-    const cheer = q.retry && r.correct ? 'Now you know it! 🌟' : r.correct ? pick(['Hooray! 🎉', 'Super! ⭐', 'Brilliant! 🌟', 'You got it! 👏']) : 'Good try! 💪';
+    const cheer = q.retry && r.correct ? 'Now you know it! 🌟' : !r.correct && Q.hearts === 0 && !q.retry ? 'Good try! Let\'s finish this round. 💪' : r.correct ? pick(['Hooray! 🎉', 'Super! ⭐', 'Brilliant! 🌟', 'You got it! 👏']) : 'Good try! 💪';
     const combo = !q.retry && r.correct && Q.combo >= 2 ? `<div class="combo">🔥 ${Q.combo} in a row!</div>` : '';
     if (Q.combo === 5) confetti();
     setTimeout(() => speak(r.correct ? `${cheer} ${r.explanation}` : `${cheer} The answer is ${r.answer}. ${r.explanation}`), 450);
@@ -754,7 +825,7 @@ async function finishQuiz() {
   try {
     S.inbox.at = 0; // the bell must re-check after a quiz is finished
     const r = await api('/learn/submit', { method: 'POST', body: { child_id: c.id, kind: Q.kind, subject: Q.subject, answers: Q.answers, ...(Q.assignment_id ? { assignment_id: Q.assignment_id } : {}) } });
-    await loadChildren();
+    await loadChildren(); S.game = null;
     if (Q.kind === 'assignment') await ensureClasses(true);
     const hw = Q.kind === 'assignment';
     const all = r.correct === r.total;
@@ -765,7 +836,10 @@ async function finishQuiz() {
         <h1>${all ? 'PERFECT! 🏆' : r.correct >= r.total / 2 ? 'Well done! 🎉' : 'Nice try! 💪'}</h1>
         <p>You got <b>${r.correct}</b> out of <b>${r.total}</b> right.</p>
         <div class="stars-big" aria-hidden="true">${'⭐'.repeat(Math.min(5, Math.max(1, Math.round((r.correct / r.total) * 5))))}</div>
-        <p><b>+${r.stars_earned} stars</b> earned! You have ${r.stars} ⭐ in total.</p>
+        <p><b>+${r.stars_earned} stars</b> and <b>+${r.gems_earned} 💎</b> earned! You have ${r.stars} ⭐ in total.</p>
+        ${r.heart_won ? '<div class="ok">❤️ You won a heart back for practising tricky ones!</div>' : ''}
+        ${r.hearts_lost ? `<p class="muted">You used ${r.hearts_lost} ❤️ in this round. ${r.hearts === 0 ? 'They refill by themselves, or practise tricky ones to win one back!' : ''}</p>` : ''}
+        ${r.freeze_used ? '<div class="ok">🧊 Your streak freeze saved your streak!</div>' : ''}
         ${hw ? '<div class="ok">📚 Homework handed in! Your teacher can see your score.</div>' : ''}
         ${Q.kind === 'daily' ? `<p>🔥 ${r.streak}-day streak! Come back tomorrow for a new quiz.</p><div id="wkslot"></div>` : ''}
         <button class="btn sun block" id="again">${hw ? 'Back to my class 🏫' : Q.kind === 'daily' ? 'Play more games 🎮' : 'Play again 🎮'}</button><p></p>
@@ -992,7 +1066,9 @@ async function leaguePage() {
     ${note}
     <div class="card"><ol class="board lgboard">${rows}</ol>
       <p class="muted center" style="font-size:.82rem;margin:10px 0 0">🤖 are computer buddies. They keep the league lively until more children join and fade away as real players arrive. <b>${d.players}</b> real ${d.players === 1 ? 'child plays' : 'children play'} in your league this week.</p></div>
+    ${inviteCard()}
     <p class="muted center" style="font-size:.85rem">Stars come from finishing quizzes, not from speed. No stars this week? No problem, you just stay where you are. 💛</p>`, { nav: 'league' });
+  $('#invite').addEventListener('click', () => gate(() => { shareApp(); leaguePage(); }));
 }
 
 // ---------------------------------------------------------------- class: homework + leaderboard

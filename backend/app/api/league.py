@@ -62,7 +62,7 @@ def _weekly_stars(session: Session, child_id: int, ws: date) -> int:
 def _bot(group: LeagueGroup, i: int, frac: float) -> dict:
     rng = random.Random(f"bot:{group.id}:{i}")
     name, avatar = f"{rng.choice(ADJ)} {rng.choice(ANIMALS)}", rng.choice(STARTER_AVATARS)
-    target = int([40, 70, 100, 140, 180][group.tier] * rng.uniform(0.35, 1.5) * rng.uniform(0.9, 1.1))
+    target = int([40, 70, 100, 140, 180][group.tier] * rng.uniform(0.2, 1.05) * rng.uniform(0.9, 1.1))
     return {"name": name, "avatar": avatar, "flag": "🤖", "stars": int(target * frac), "bot": True, "child_id": None}
 
 

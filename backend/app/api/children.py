@@ -12,7 +12,7 @@ from app.database import get_session
 from app.deps import get_current_user, get_own_child, is_premium
 from sqlmodel import delete
 
-from app.models import (LEVEL_LABELS, AssignmentResult, Attempt, Child, ClassMember, LeagueMember, LeagueProfile, User,
+from app.models import (MissedQuestion, LEVEL_LABELS, AssignmentResult, Attempt, Child, ClassMember, LeagueMember, LeagueProfile, User,
                         level_for_age)
 
 router = APIRouter(prefix="/children", tags=["children"])
@@ -49,6 +49,7 @@ def child_out(c: Child) -> dict:
         "level_label": LEVEL_LABELS[c.level], "avatar": c.avatar,
         "stars": c.stars, "streak": c.streak, "best_streak": c.best_streak,
         "last_daily": c.last_daily.isoformat() if c.last_daily else None,
+        "gems": c.gems or 0,
     }
 
 
@@ -114,6 +115,7 @@ def delete_child(child_id: int, user: User = Depends(get_current_user), session:
     child = get_own_child(child_id, user, session)
     for a in session.exec(select(Attempt).where(Attempt.child_id == child.id)).all():
         session.delete(a)
+    session.exec(delete(MissedQuestion).where(MissedQuestion.child_id == child.id))
     session.exec(delete(LeagueMember).where(LeagueMember.child_id == child.id))
     session.exec(delete(LeagueProfile).where(LeagueProfile.child_id == child.id))
     session.exec(delete(ClassMember).where(ClassMember.child_id == child.id))

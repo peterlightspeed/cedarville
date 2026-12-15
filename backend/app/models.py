@@ -63,6 +63,11 @@ class Child(SQLModel, table=True):
     streak: int = 0
     best_streak: int = 0
     last_daily: date | None = None
+    # Game extras. None means "never touched yet" (hearts then count as full), which keeps old rows valid.
+    gems: int | None = None
+    hearts: int | None = None
+    hearts_at: datetime | None = None   # when the next heart started refilling
+    freezes: int | None = None          # streak freezes owned
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -260,3 +265,13 @@ class NotificationLog(SQLModel, table=True):
     kind: str = Field(max_length=20)  # daily_quiz | assignment_due | teacher_digest | test
     day: date = Field(index=True)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class MissedQuestion(SQLModel, table=True):
+    """A question a child got wrong and has not yet got right since. Powers \"Practise my weak spots\"."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    child_id: int = Field(foreign_key="child.id", index=True)
+    question_id: int = Field(index=True)
+    misses: int = 1
+    last_missed: datetime = Field(default_factory=utcnow)

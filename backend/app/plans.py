@@ -35,6 +35,7 @@ def comparison(settings) -> list[dict]:
     rows = [
         {"feature": "Daily quiz (5 questions, all subjects)", "free": "✅", "premium": "✅"},
         {"feature": "Stars, streaks and stickers", "free": "✅", "premium": "✅"},
+        {"feature": "Hearts ❤️ in practice", "free": "5, refill every 15 min", "premium": "Unlimited"},
         {"feature": "Practice rounds", "free": f"{settings.free_practice_per_day} a day", "premium": "Unlimited"},
         {"feature": "Practice subjects", "free": free_subjects, "premium": "All subjects"},
         {"feature": "Progress for parents", "free": "Stars this week", "premium": "+ strengths & what to practise"},

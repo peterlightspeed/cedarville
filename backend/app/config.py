@@ -94,12 +94,12 @@ class Settings:
         self.ai_daily_limit: int = int(os.getenv("AI_DAILY_LIMIT_PER_CHILD", "20"))
 
         # ---- Free-plan limits -----------------------------------------
-        self.free_max_children: int = int(os.getenv("FREE_MAX_CHILDREN", "1"))
+        self.free_max_children: int = int(os.getenv("FREE_MAX_CHILDREN", "2"))
         self.premium_max_children: int = int(os.getenv("PREMIUM_MAX_CHILDREN", "5"))
-        self.free_practice_per_day: int = int(os.getenv("FREE_PRACTICE_PER_DAY", "1"))
+        self.free_practice_per_day: int = int(os.getenv("FREE_PRACTICE_PER_DAY", "3"))
         # Subjects free families can practise. Everything else is Premium. Daily quiz always mixes ALL subjects.
-        self.free_subjects: list[str] = [x.lower() for x in _split_csv(os.getenv("FREE_SUBJECTS", "letters,numbers,colours,maths"))]
-        self.free_ai_per_day: int = int(os.getenv("FREE_AI_PER_DAY", "3"))  # free "taster" questions for Cedar
+        self.free_subjects: list[str] = [x.lower() for x in _split_csv(os.getenv("FREE_SUBJECTS", "letters,numbers,colours,maths,shapes,animals,english"))]
+        self.free_ai_per_day: int = int(os.getenv("FREE_AI_PER_DAY", "5"))  # free "taster" questions for Cedar
 
         # ---- Email reminders (Brevo) ------------------------------------
         self.brevo_api_key: str = os.getenv("BREVO_API_KEY", "").strip()
