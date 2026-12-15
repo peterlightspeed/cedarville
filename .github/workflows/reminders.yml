@@ -1,0 +1,18 @@
+# Sends the daily reminder emails. Free: GitHub runs this on a timer and pokes your Render API.
+# Setup: repo > Settings > Secrets and variables > Actions > New repository secret
+#   BACKEND_URL  = https://YOUR-SERVICE.onrender.com   (no trailing slash)
+#   CRON_SECRET  = same value as CRON_SECRET in Render
+name: Daily reminders
+on:
+  schedule:
+    - cron: "0 15 * * *"   # 15:00 UTC = 4:00 pm in Nigeria
+  workflow_dispatch: {}     # lets you press "Run workflow" to test
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the API (retries while a free Render server wakes up)
+        run: |
+          curl --fail-with-body --retry 6 --retry-delay 20 --retry-all-errors --max-time 120 \
+            -X POST "${{ secrets.BACKEND_URL }}/api/notify/run" \
+            -H "X-Cron-Secret: ${{ secrets.CRON_SECRET }}"

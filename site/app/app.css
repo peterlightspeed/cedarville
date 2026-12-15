@@ -335,3 +335,25 @@ input[type=date] { font: inherit; width: 100%; padding: 14px 16px; border-radius
 .lgboard li.bot { opacity: .8; } .lgboard .fl { font-size: 1.05rem; }
 .lgboard .zonehead { list-style: none; font-size: .8rem; font-weight: 700; padding: 6px 4px 2px; color: var(--muted); }
 .lgboard .zonehead.up { color: #17613f; } .lgboard .zonehead.down { color: #b4412f; }
+
+/* ---------- reminders: bell + inbox sheet ---------- */
+.iconbtn.bell { position: relative; }
+.iconbtn .dot { position: absolute; top: -3px; right: -3px; background: var(--coral); color: #fff; font-style: normal; font-size: .7rem; font-weight: 700; min-width: 19px; height: 19px; border-radius: 10px; display: grid; place-items: center; padding: 0 4px; box-shadow: 0 0 0 2px #fff; }
+.iconbtn .dot[hidden] { display: none; }
+.iconbtn:hover { box-shadow: inset 0 0 0 2px var(--blue); }
+.modal .box.sheet { align-self: end; max-width: 520px; border-radius: 26px 26px 18px 18px; padding: 16px; animation: slideup .22s ease-out; }
+@keyframes slideup { from { transform: translateY(40px); opacity: 0; } }
+.nrow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--ink); background: #f4f8ff; border: 2px solid #dbe7fb; border-radius: 18px; padding: 12px 14px; cursor: pointer; min-height: 60px; }
+.nrow:hover, .nrow:focus-visible { border-color: var(--blue); background: #eaf2ff; }
+.nrow .e { font-size: 28px; } .nrow small { color: var(--muted); } .nrow .go { color: var(--blue); font-weight: 700; }
+.card { transition: transform .15s, box-shadow .15s; }
+@media (hover: hover) { .card:hover { box-shadow: 0 12px 30px rgba(26, 86, 219, .16); } }
+
+/* ---------- class leaderboard: podium + chase line ---------- */
+.podium { display: flex; align-items: flex-end; justify-content: center; gap: 10px; margin: 12px 0 6px; }
+.pod { display: flex; flex-direction: column; align-items: center; flex: 1; max-width: 120px; text-align: center; font-size: .95rem; }
+.pod .m { font-size: 1.4rem; } .pod .av { font-size: 34px; } .pod small { color: var(--muted); }
+.pod i { display: block; width: 100%; margin-top: 6px; border-radius: 12px 12px 0 0; background: linear-gradient(180deg, #ffe08a, #ffcf3f); }
+.pod.me i { background: linear-gradient(180deg, #b8f0d6, var(--mint)); }
+.chase { text-align: center; background: #fff4d6; border-radius: 16px; padding: 8px 12px; margin: 10px 0 4px; font-weight: 600; }
+.lgchip.cls { box-shadow: 0 6px 0 var(--blue), 0 10px 24px rgba(0,0,0,.08); } .lgchip.cls .go { color: var(--blue); }

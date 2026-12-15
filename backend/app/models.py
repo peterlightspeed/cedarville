@@ -46,6 +46,7 @@ class User(SQLModel, table=True):
     utm_campaign: str | None = Field(default=None, max_length=60)
     teacher_status: str | None = Field(default=None, max_length=12, index=True)  # None | pending | approved | rejected
     staff_role: str | None = Field(default=None, max_length=12)  # None | codes  (can issue Premium codes, nothing else)
+    email_reminders: bool | None = None  # None/True = receives reminder emails, False = unsubscribed
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -249,3 +250,13 @@ class LeagueMember(SQLModel, table=True):
     group_id: int = Field(index=True)
     tier: int = 0
     result: str | None = Field(default=None, max_length=10)  # promoted | demoted | stayed, set once the week is over
+
+
+class NotificationLog(SQLModel, table=True):
+    """One row per reminder email sent, so running the job twice in a day never double-sends."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True)
+    kind: str = Field(max_length=20)  # daily_quiz | assignment_due | teacher_digest | test
+    day: date = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)

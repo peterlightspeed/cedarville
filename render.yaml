@@ -31,3 +31,13 @@ services:
         sync: false        # Google Cloud Console > Credentials > OAuth client ID (Web)
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: BREVO_API_KEY
+        sync: false        # Brevo > SMTP & API > API Keys
+      - key: MAIL_FROM_EMAIL
+        sync: false        # a sender you verified in Brevo
+      - key: MAIL_FROM_NAME
+        value: Cedarville Private School
+      - key: CRON_SECRET
+        generateValue: true  # copy this value into the GitHub secret CRON_SECRET
+      - key: API_PUBLIC_URL
+        sync: false        # e.g. https://cedarville.onrender.com

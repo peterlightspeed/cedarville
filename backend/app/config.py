@@ -101,6 +101,14 @@ class Settings:
         self.free_subjects: list[str] = [x.lower() for x in _split_csv(os.getenv("FREE_SUBJECTS", "letters,numbers,colours,maths"))]
         self.free_ai_per_day: int = int(os.getenv("FREE_AI_PER_DAY", "3"))  # free "taster" questions for Cedar
 
+        # ---- Email reminders (Brevo) ------------------------------------
+        self.brevo_api_key: str = os.getenv("BREVO_API_KEY", "").strip()
+        self.mail_from_email: str = os.getenv("MAIL_FROM_EMAIL", "").strip()   # must be a verified sender in Brevo
+        self.mail_from_name: str = os.getenv("MAIL_FROM_NAME", "Cedarville Private School").strip()
+        self.cron_secret: str = os.getenv("CRON_SECRET", "").strip()           # protects POST /api/notify/run
+        self.weekly_report_day: int = int(os.getenv("WEEKLY_REPORT_DAY", "6"))  # 0=Monday ... 6=Sunday
+        self.api_public_url: str = os.getenv("API_PUBLIC_URL", "").rstrip("/")  # e.g. https://cedarville.onrender.com
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

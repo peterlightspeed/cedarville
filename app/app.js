@@ -26,7 +26,7 @@ const S = {
   classes: [], assignments: [], todo: 0, classesFor: null,
   features: (() => { try { return JSON.parse(store.get('cedar_features') || '{}'); } catch { return {}; } })(),
   gateUntil: 0, started: Date.now(), lastBreak: 0, installEvt: null,
-  quiz: null,
+  quiz: null, inbox: { items: [], count: 0, at: 0 },
 };
 const feat = (k) => !!(S.features && S.features[k]);
 async function refreshFeatures() {
@@ -230,6 +230,7 @@ function render(html, { nav = null, bar = true } = {}) {
       <span class="grow"></span>
       <span class="pill" title="Stars">⭐ ${c.stars}</span>
       <span class="pill" title="Days in a row">🔥 ${c.streak}</span>
+      <button class="iconbtn bell" data-act="bell" aria-label="Reminders"><span aria-hidden="true">🔔</span><i class="dot" id="bellbadge" hidden></i></button>
       <button class="iconbtn" data-act="sound" aria-label="${S.sound ? 'Turn sound off' : 'Turn sound on'}">${S.sound ? '🔊' : '🔇'}</button>
       <button class="iconbtn" data-act="grownups" aria-label="Grown-ups area">🔒</button>
     </header>` : '';
@@ -240,6 +241,7 @@ function render(html, { nav = null, bar = true } = {}) {
     </div></nav>` : '';
   $app.innerHTML = `${top}<main class="screen" id="screen">${html}</main>${tabs}`;
   window.scrollTo(0, 0);
+  paintBell();
   const m = $('#screen'); if (m) { m.setAttribute('tabindex', '-1'); m.focus({ preventScroll: true }); }
 }
 const loading = () => render('<div class="spinner" role="status" aria-label="Loading"></div>', { bar: false });
@@ -258,6 +260,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'grownups') { location.hash = '#/grownups'; }
   else if (act === 'reload') { location.reload(); }
   else if (act === 'install') { installApp(); }
+  else if (act === 'bell') { openInbox(); }
   else if (act === 'pwtoggle') { const i = $('#pw'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? '🙈 Hide password' : '👁 Show password'; }
   else if (act === 'sound') { S.sound = !S.sound; store.set('cedar_sound', S.sound ? 'on' : 'off'); if (!S.sound) stopSpeaking(); route(); }
   else if (act === 'voice') { S.voice = !S.voice; store.set('cedar_voice', S.voice ? 'on' : 'off'); if (!S.voice) stopSpeaking(); el.innerHTML = S.voice ? '🗣 Voice on' : '🤐 Voice off'; el.setAttribute('aria-pressed', S.voice); }
@@ -272,8 +275,85 @@ async function installApp() { if (!S.installEvt) return; S.installEvt.prompt(); 
 const installBtn = () => (S.installEvt && !native ? '<button class="btn ghost small" id="installbtn" data-act="install">📲 Add to home screen</button>' : '<button class="btn ghost small" id="installbtn" data-act="install" hidden>📲 Add to home screen</button>');
 
 // ---------------------------------------------------------------- session
+// ---------------------------------------------------------------- reminders: bell, inbox, phone alerts
+function paintBell() {
+  const b = $('#bellbadge'); if (!b) return;
+  const n = S.inbox.count;
+  b.hidden = !n; b.textContent = n > 9 ? '9+' : String(n);
+  const btn = b.closest('button'); if (btn) btn.setAttribute('aria-label', n ? `Reminders, ${n} waiting` : 'Reminders');
+}
+async function loadInbox(force = false) {
+  if (!S.token || !S.user) return;
+  if (!force && Date.now() - S.inbox.at < 60000) return;
+  try { const r = await api('/notify/inbox'); S.inbox = { items: r.items, count: r.count, at: Date.now() }; paintBell(); maybeAlert(); }
+  catch { /* the bell just stays quiet when offline */ }
+}
+function openInbox() {
+  const items = S.inbox.items;
+  const m = document.createElement('div'); m.className = 'modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Reminders');
+  m.innerHTML = `<div class="box sheet"><div class="row"><h2 class="grow" style="margin:0">🔔 Reminders</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+    <div class="stack" style="margin-top:12px">${items.length ? items.map((i, n) => `<button class="nrow" data-n="${n}"><span class="e">${i.icon}</span><span class="grow"><b>${esc(i.title)}</b><br><small>${esc(i.text)}</small></span><span class="go">➜</span></button>`).join('')
+      : `<div class="center muted" style="padding:18px 0"><div style="font-size:48px">🎉</div><b>You're all caught up!</b></div>`}</div></div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener('keydown', esc_); };
+  const esc_ = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc_);
+  m.addEventListener('click', (e) => {
+    if (e.target === m || e.target.closest('[data-close]')) return close();
+    const row = e.target.closest('[data-n]'); if (!row) return;
+    const it = items[Number(row.dataset.n)]; close();
+    if (it.child_id && S.children.some((c) => c.id === it.child_id)) pickChild(it.child_id);
+    if (location.hash === it.href) route(); else location.hash = it.href;
+  });
+  const first = $('[data-close]', m); if (first) first.focus();
+}
+// Phone/browser alerts: shown at most once a day, when the app is opened and something is waiting.
+// (Alerts while the app is closed come from the e-mail reminders.)
+const alertsOn = () => !native && 'Notification' in window && Notification.permission === 'granted' && store.get('cedar_alerts') === 'on';
+async function maybeAlert() {
+  if (!alertsOn() || !S.inbox.count) return;
+  const day = new Date().toISOString().slice(0, 10);
+  if (store.get('cedar_alert_day') === day) return;
+  store.set('cedar_alert_day', day);
+  const top = S.inbox.items[0], more = S.inbox.count - 1;
+  const opts = { body: top.text + (more > 0 ? ` (+${more} more)` : ''), icon: 'icons/icon-192.png', tag: 'cedar-reminder' };
+  try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(top.title, opts); } catch { try { new Notification(top.title, opts); } catch { /* ignore */ } }
+}
+const notifyCard = () => `<div class="card"><h2>🔔 Reminders</h2>
+  <p class="muted" style="margin-top:0">A gentle nudge for the daily quiz and for homework that is due. Switch them off any time.</p><div id="nmsg"></div>
+  <label class="check"><input id="nmail" type="checkbox" checked><span>Send reminders to my email (${esc(S.user.email)})</span></label>
+  ${native || !('Notification' in window) ? '' : '<label class="check"><input id="nalert" type="checkbox"><span>Show a reminder on this device when I open the app</span></label>'}</div>`;
+async function wireNotifyCard() {
+  const mail = $('#nmail'), alert_ = $('#nalert'), msg = $('#nmsg');
+  if (alert_) alert_.checked = alertsOn();
+  try { const r = await api('/notify/me'); if (mail) mail.checked = r.email_reminders; } catch { /* keep default */ }
+  if (mail) mail.addEventListener('change', async () => {
+    try { await api('/notify/me', { method: 'PUT', body: { email_reminders: mail.checked } }); msg.innerHTML = toast('ok', mail.checked ? 'Email reminders are on.' : 'Email reminders are off.'); }
+    catch (e) { mail.checked = !mail.checked; msg.innerHTML = toast('err', e.message); }
+  });
+  if (alert_) alert_.addEventListener('change', async () => {
+    if (!alert_.checked) { store.set('cedar_alerts', 'off'); msg.innerHTML = toast('ok', 'Device reminders are off.'); return; }
+    let perm = Notification.permission;
+    if (perm === 'default') { try { perm = await Notification.requestPermission(); } catch { perm = 'denied'; } }
+    if (perm === 'granted') { store.set('cedar_alerts', 'on'); store.del('cedar_alert_day'); msg.innerHTML = toast('ok', 'Done! You will see a reminder when you open the app.'); loadInbox(true); }
+    else { alert_.checked = false; msg.innerHTML = toast('err', 'Your browser has blocked notifications. Allow them in the site settings, then try again.'); }
+  });
+}
+
+// Class leaderboard helpers. Same data as before (first name, buddy picture, stars, streak): nothing more personal is shown.
+function podium(board, myId) {
+  if (board.length < 3) return '';
+  const col = (r, h, m) => `<div class="pod ${r.child_id === myId ? 'me' : ''}"><span class="m">${m}</span><span class="av">${esc(r.avatar)}</span><b>${esc(r.name)}</b><small>${r.stars} ⭐</small><i style="height:${h}px"></i></div>`;
+  return `<div class="podium" aria-hidden="true">${col(board[1], 46, '🥈')}${col(board[0], 70, '🥇')}${col(board[2], 30, '🥉')}</div>`;
+}
+function chase(lb) {
+  const me = lb.me; if (!me) return '';
+  if (me.rank === 1) return '<p class="chase">You are leading the class! 👑 Keep it up!</p>';
+  const above = [...lb.board].reverse().find((r) => r.stars > me.stars);
+  return above ? `<p class="chase">Only <b>${above.stars - me.stars} ⭐</b> to catch up with <b>${esc(above.name)}</b>! 💪</p>` : '';
+}
 function logout(expired = false) {
-  S.token = null; S.user = null; S.children = []; S.childId = null;
+  S.token = null; S.user = null; S.children = []; S.childId = null; S.inbox = { items: [], count: 0, at: 0 };
   store.del('cedar_token'); store.del('cedar_child');
   location.hash = '#/welcome';
   if (expired) setTimeout(() => { const m = $('#msg'); if (m) m.innerHTML = toast('err', 'Please log in again.'); }, 50);
@@ -519,8 +599,8 @@ function addChild() {
 async function home() {
   const c = child();
   let d;
-  let lg = null;
-  try { [d, , lg] = await Promise.all([api('/learn/daily?child_id=' + c.id), ensureClasses(true), api('/league?child_id=' + c.id).catch(() => null)]); }
+  let lg = null, cb = null;
+  try { [d, , lg] = await Promise.all([api('/learn/daily?child_id=' + c.id), ensureClasses(true), api('/league?child_id=' + c.id).catch(() => null)]); if (S.classes.length) cb = await api(`/learn/leaderboard?child_id=${c.id}&period=week`).catch(() => null); }
   catch (e) { return fail(e); }
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -535,6 +615,7 @@ async function home() {
       <div class="e">${d.already_done ? '🏆' : '🎯'}</div>
     </button>
     ${S.todo ? `<a class="hwcard" href="#/class"><span class="e">📚</span><span class="grow"><b>${S.todo} homework to do</b><br><small>${esc(S.assignments.find((x) => !x.done).title)} · ${esc(S.assignments.find((x) => !x.done).class_name)}</small></span><span class="go">Open ➜</span></a>` : ''}
+    ${cb && !cb.hidden && cb.me ? `<a class="lgchip cls" href="#/class"><span class="e">🏫</span><span class="grow"><b>You're #${cb.me.rank} in ${esc(cb.class.name)}</b><br><small>${cb.me.rank === 1 ? 'Top of the class this week! 👑' : cb.members + ' friends · ' + cb.me.stars + ' ⭐ this week'}</small></span><span class="go">See ➜</span></a>` : ''}
     ${lg && lg.opted_in ? `<a class="lgchip" href="#/league"><span class="e">${lg.tier.emoji}</span><span class="grow"><b>${esc(lg.tier.name)} League</b>${lg.me ? ` · you're #${lg.me.rank}` : ''}<br><small>${lg.days_left === 0 ? 'Last day!' : lg.days_left + ' day' + (lg.days_left === 1 ? '' : 's') + ' left this week'}</small></span><span class="go">Open ➜</span></a>` : ''}
     ${weekStrip(d.week)}
     <div class="tiles">
@@ -671,6 +752,7 @@ async function finishQuiz() {
   const Q = S.quiz, c = child();
   loading();
   try {
+    S.inbox.at = 0; // the bell must re-check after a quiz is finished
     const r = await api('/learn/submit', { method: 'POST', body: { child_id: c.id, kind: Q.kind, subject: Q.subject, answers: Q.answers, ...(Q.assignment_id ? { assignment_id: Q.assignment_id } : {}) } });
     await loadChildren();
     if (Q.kind === 'assignment') await ensureClasses(true);
@@ -938,7 +1020,8 @@ async function classPage() {
           ${a.done ? '' : `<button class="btn small sun" data-hw="${a.id}">Start</button>`}</div>`).join('') : '<p class="muted">No homework right now. Enjoy! 🎉</p>'}</div>
       <div class="card"><h2>🏆 Class stars</h2>
         <div class="seg"><button class="${period === 'week' ? 'on' : ''}" data-per="week">This week</button><button class="${period === 'all' ? 'on' : ''}" data-per="all">All time</button></div>
-        ${!lb ? '<p class="muted">Could not load the board.</p>' : lb.hidden ? '<p class="muted">Your grown-up chose to keep you off the leaderboard. You can still do homework! 😊</p>' : lb.board.length ? `<ol class="board">${lb.board.map((r) => `<li class="${r.child_id === c.id ? 'me' : ''}"><span class="rk">${medal(r.rank)}</span><span class="av">${esc(r.avatar)}</span><span class="grow">${esc(r.name)}${r.child_id === c.id ? ' (you)' : ''}</span><b>${r.stars} ⭐</b></li>`).join('')}</ol>
+        ${!lb ? '<p class="muted">Could not load the board.</p>' : lb.hidden ? '<p class="muted">Your grown-up chose to keep you off the leaderboard. You can still do homework! 😊</p>' : lb.board.length ? `${podium(lb.board, c.id)}<ol class="board">${lb.board.map((r) => `<li class="${r.child_id === c.id ? 'me' : ''}"><span class="rk">${medal(r.rank)}</span><span class="av">${esc(r.avatar)}</span><span class="grow">${esc(r.name)}${r.child_id === c.id ? ' (you)' : ''}${r.streak > 1 ? ` <small class="muted">🔥${r.streak}</small>` : ''}</span><b>${r.stars} ⭐</b></li>`).join('')}</ol>
+          ${chase(lb)}
           ${lb.me && lb.me.rank > 10 ? `<p class="center muted">You are #${lb.me.rank} of ${lb.members}. Keep going! ⭐</p>` : ''}
           <p class="muted center" style="font-size:.85rem;margin-bottom:0">Stars come from effort: every quiz you finish counts. 💛</p>` : '<p class="muted">Play a quiz to get on the board!</p>'}</div>`, { nav: 'class' });
     $$('[data-cls]').forEach((b) => b.addEventListener('click', () => { classId = Number(b.dataset.cls); draw(); }));
@@ -1164,7 +1247,7 @@ async function grownups(query = '') {
       <a class="btn sun block" href="#/upgrade">${premium ? 'Extend Premium' : '⭐ Choose a plan'}</a><p></p>
       <p class="muted" style="font-size:.85rem">Secure payment by Paystack (card, bank transfer, USSD). We never see your card details. Each payment adds time to Premium; renew whenever you like. It does not renew by itself.</p>
     </div>
-    ${classCard()}${leagueCard()}${roleCard()}
+    ${notifyCard()}${classCard()}${leagueCard()}${roleCard()}
     <div class="card"><h2>Account & safety</h2><div id="amsg2"></div>
       <button class="btn mint small" id="sharebtn">💬 Tell another parent</button> ${installBtn()} <a class="btn ghost small" href="#/install">How to install</a>
       ${S.user.has_password ? `<details style="margin-top:12px"><summary><b>Change password</b></summary>
@@ -1211,7 +1294,7 @@ async function grownups(query = '') {
     try { const r = await api('/payments/checkout', { method: 'POST', body: { plan_code: b.dataset.plan } }); location.href = r.authorization_url; }
     catch (e) { $('#msg').innerHTML = toast('err', e.message); b.disabled = false; }
   }));
-  wireClassCard(); wireLeagueCard(); wireRoleCard();
+  wireNotifyCard(); wireClassCard(); wireLeagueCard(); wireRoleCard();
   if (params.get('go') === 'upgrade') { location.hash = '#/upgrade'; return; }
 }
 
@@ -1265,6 +1348,7 @@ async function route() {
     return who();
   }
   await ensureClasses();
+  loadInbox();
   if ((page === 'watch' && !feat('videos')) || (page === 'cedar' && !feat('cedar'))) { location.hash = '#/home'; return; }
   switch (page) {
     case 'play': return play();
