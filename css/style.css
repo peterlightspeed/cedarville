@@ -470,3 +470,13 @@ body.has-announce nav.fixed-top { top: 38px; }
 a:focus-visible, button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #8b5cf6; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .lp-owl .eye, .feature-card, .program-card { animation: none !important; transition: none !important; } }
 @media (max-width: 480px) { .announce { font-size: .85rem; padding: 0 40px; } .announce a span { display: none; } }
+
+/* Navbar: keep every item on one line on laptop-width screens (992px to 1199px) */
+.navbar-cedarville .nav-link, .navbar-cedarville .btn-enroll { white-space: nowrap; }
+@media (min-width: 992px) and (max-width: 1199.98px) {
+  .navbar-cedarville .navbar-brand { font-size: 1.05rem; gap: 8px; }
+  .navbar-cedarville .navbar-brand img { width: 38px; height: 38px; }
+  .navbar-cedarville .nav-link { padding-left: .45rem !important; padding-right: .45rem !important; font-size: .9rem; }
+  .navbar-cedarville .nav-link.nav-portal { padding: .4rem .75rem !important; margin: 0 .2rem; }
+  .navbar-cedarville .btn-enroll { padding: 7px 12px; margin-left: 4px; font-size: .85rem; }
+}

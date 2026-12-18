@@ -124,6 +124,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (feedback) { feedback.textContent = 'Thank you! Your message has been sent. We will be in touch shortly.'; feedback.className = 'text-success mt-2'; }
+        if (window.fbq) fbq('track', 'Lead', { content_name: 'Contact form' }); // tells Meta Ads an enquiry was sent (no personal details)
         this.reset();
       } catch (err) {
         if (feedback) {
@@ -153,3 +154,12 @@ document.addEventListener('DOMContentLoaded', function () {
     bar.querySelector('button').addEventListener('click', function () { bar.remove(); document.body.classList.remove('has-announce'); try { localStorage.setItem('cedar_ann', '1'); } catch (e) {} });
   } catch (e) { /* the announcement is optional */ }
 })();
+
+// ----- Meta Pixel: conversion events for ads (never sends names, emails or messages) -----
+document.addEventListener('click', function (e) {
+  if (!window.fbq) return;
+  const wa = e.target.closest('[data-cms-href="whatsapp"]');
+  if (wa) { fbq('track', 'Contact', { content_name: wa.getAttribute('data-cms-msg') || 'WhatsApp' }); return; }
+  const app = e.target.closest('a[href^="app/"], a[href*="/app/"]');
+  if (app) fbq('trackCustom', 'OpenLearningPortal');
+});
