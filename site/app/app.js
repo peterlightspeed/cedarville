@@ -99,8 +99,11 @@ document.addEventListener('keydown', (e) => {
     const q = new URLSearchParams(location.search), t = {};
     ['utm_source', 'utm_medium', 'utm_campaign'].forEach((k) => { const v = q.get(k); if (v) t[k] = v.slice(0, 60); });
     if (Object.keys(t).length && !store.get('cedar_utm')) store.set('cedar_utm', JSON.stringify(t));
+    const ref = (q.get('ref') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+    if (ref && !store.get('cedar_ref')) store.set('cedar_ref', ref);  // a friend's invite code
   } catch { /* ignore */ }
 })();
+const refCode = () => store.get('cedar_ref') || null;
 const utm = () => { try { return JSON.parse(store.get('cedar_utm') || '{}'); } catch { return {}; } };
 const seen = new Set();
 function track(name, once = false) {
@@ -364,7 +367,7 @@ async function loadGame() {
 }
 function gameStrip(g) {
   if (!g) return '';
-  return `<div class="gamebar"><button class="gb" data-act="shop" aria-label="Hearts and gems">${heartRow(g)}${!g.unlimited_hearts && g.next_heart_in ? `<small>next in ${mins(g.next_heart_in)}</small>` : ''}</button>
+  return `<div class="gamebar"><button class="gb" data-act="shop" aria-label="Hearts and gems">${heartRow(g)}${!g.unlimited_hearts && g.next_heart_in ? `<small>+1 in ${Math.max(1, Math.ceil(g.next_heart_in / 60))} min</small>` : ''}</button>
     <button class="gb gem" data-act="shop" aria-label="${g.gems} gems">💎 <b>${g.gems}</b></button>
     ${g.freezes ? `<span class="gb" title="Streak freezes" aria-label="${g.freezes} streak freezes">🧊 <b>${g.freezes}</b></span>` : ''}
     <button class="btn small sun gshop" data-act="shop">Shop</button></div>`;
@@ -407,13 +410,85 @@ function openShop(note = '') {
 }
 
 // Invite friends (grown-up check first). Shares through the phone's share sheet, or WhatsApp on a computer.
-function shareApp() {
-  const url = (native ? SITE + 'app/' : new URL('./', location.href).href) + '?utm_source=friend_invite&utm_medium=share&utm_campaign=league';
-  const text = 'Join me on Cedarville Learning! 🎓 Fun daily quizzes, stars and a weekly league for kids.';
+async function shareApp(link) {
+  let url = link;
+  if (!url) { try { url = (await api('/referral/me')).link; } catch { url = (native ? SITE + 'app/' : new URL('./', location.href).href); } }
+  url += (url.includes('?') ? '&' : '?') + 'utm_source=friend_invite&utm_medium=share&utm_campaign=referral';
+  const text = 'Join me on Cedarville Learning! 🎓 Fun daily quizzes, stars and a weekly league for kids. You get free Premium days when you join.';
   if (navigator.share) navigator.share({ title: 'Cedarville Learning', text, url }).catch(() => {});
   else window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener');
 }
 const inviteCard = () => `<div class="card center"><h2>👫 Bring your friends!</h2><p class="muted" style="margin-top:0">The more real friends play, the more exciting your league gets. A grown-up can send the invite.</p><button class="btn mint" id="invite">Invite friends 🔒</button></div>`;
+
+// ---------------------------------------------------------------- forgot password (email code), confirm email, refer & earn
+function forgotFlow(prefill = '') {
+  const m = document.createElement('div'); m.className = 'modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Reset password');
+  const close = () => m.remove();
+  const step1 = () => {
+    m.innerHTML = `<div class="box sheet"><div class="row"><h2 class="grow" style="margin:0">🔑 Forgot password</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+      <p class="muted">We will email you a 6-digit code.</p><div id="fmsg"></div><label for="femail">Your email</label><input id="femail" type="email" autocomplete="email" value="${esc(prefill)}">
+      <p></p><button class="btn block" id="fsend">Send me a code</button></div>`;
+    $('#fsend', m).addEventListener('click', async () => {
+      const email = $('#femail', m).value.trim(); if (!email) return;
+      try { await api('/auth/forgot', { method: 'POST', body: { email } }); step2(email); }
+      catch (e) { $('#fmsg', m).innerHTML = toast('err', e.message); }
+    });
+  };
+  const step2 = (email) => {
+    m.innerHTML = `<div class="box sheet"><div class="row"><h2 class="grow" style="margin:0">📬 Check your email</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+      <p class="muted">If <b>${esc(email)}</b> has an account, a code is on its way. It lasts 10 minutes.</p><div id="fmsg"></div>
+      <label for="fcode">6-digit code</label><input id="fcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+      <label for="fpw">New password <span class="muted" style="font-weight:400">(8+ characters)</span></label><input id="fpw" type="password" autocomplete="new-password" minlength="8">
+      <p></p><button class="btn block sun" id="fgo">Save new password</button><p></p><button class="link" id="fagain">Send the code again</button></div>`;
+    $('#fagain', m).addEventListener('click', async () => { try { await api('/auth/forgot', { method: 'POST', body: { email } }); $('#fmsg', m).innerHTML = toast('ok', 'Sent again (you can ask once a minute).'); } catch (e) { $('#fmsg', m).innerHTML = toast('err', e.message); } });
+    $('#fgo', m).addEventListener('click', async () => {
+      try {
+        const r = await api('/auth/reset', { method: 'POST', body: { email, code: $('#fcode', m).value.trim(), new_password: $('#fpw', m).value } });
+        S.token = r.token; store.set('cedar_token', r.token); close(); await loadUser(); sfx.win(); location.hash = land(); route();
+      } catch (e) { $('#fmsg', m).innerHTML = toast('err', e.message); }
+    });
+  };
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) close(); });
+  document.body.appendChild(m); step1(); $('#femail', m).focus();
+}
+
+const verifyCard = () => S.user.email_verified ? '' : `<div class="card"><h2>✉️ Confirm your email</h2>
+  <p class="muted" style="margin-top:0">It unlocks your <b>free Premium trial</b> and referral rewards, and lets you reset your password if you ever forget it.</p><div id="vmsg"></div>
+  <button class="btn small" id="vsend">Send me a code</button>
+  <div id="vbox" hidden><label for="vcode">6-digit code from your email</label><div class="row"><input id="vcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="btn small mint" id="vgo">Confirm</button></div></div></div>`;
+function wireVerifyCard() {
+  const send = $('#vsend'); if (!send) return;
+  const msg = $('#vmsg');
+  send.addEventListener('click', async () => {
+    send.disabled = true;
+    try { await api('/auth/otp/send', { method: 'POST' }); $('#vbox').hidden = false; msg.innerHTML = toast('ok', `We sent a code to ${S.user.email}. Check your inbox (and spam).`); $('#vcode').focus(); }
+    catch (e) { msg.innerHTML = toast('err', e.message); }
+    setTimeout(() => { send.disabled = false; send.textContent = 'Send again'; }, 30000);
+  });
+  $('#vgo').addEventListener('click', async () => {
+    try {
+      const r = await api('/auth/otp/verify', { method: 'POST', body: { code: $('#vcode').value.trim() } });
+      S.user = r.user; sfx.win(); confetti();
+      if (r.referral_rewarded) alert(`🎉 Email confirmed! You got ${r.referral_days} days of Premium and bonus gems from your friend's invite.`);
+      route();
+    } catch (e) { msg.innerHTML = toast('err', e.message); }
+  });
+}
+
+const referralCard = () => `<div class="card refcard"><h2>🎁 Invite friends, earn rewards</h2><div id="refbody"><p class="muted">Loading…</p></div></div>`;
+async function wireReferralCard() {
+  const box = $('#refbody'); if (!box) return;
+  try {
+    const r = await api('/referral/me');
+    box.innerHTML = `<p style="margin-top:0">When a friend joins with your link and confirms their email:</p>
+      <div class="refgrid"><div><b>You get</b><br>+${r.you_get.gems} 💎 per child<br>+${r.you_get.days} days Premium</div><div><b>Your friend gets</b><br>+${r.friend_gets.gems} 💎<br>${r.friend_gets.days} days Premium</div></div>
+      <div class="refcode" aria-label="Your invite code">${esc(r.code)}</div>
+      <div class="row" style="justify-content:center"><button class="btn small" id="refcopy">📋 Copy link</button><button class="btn small mint" id="refshare">📲 Share</button></div>
+      <p class="muted center" style="margin:10px 0 0">👫 ${r.joined} joined · ${r.rewarded} rewarded (up to ${r.max_rewards}) · ${r.earned_days} Premium days earned</p>`;
+    $('#refcopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.link); $('#refcopy').textContent = '✅ Copied!'; } catch { prompt('Copy this link:', r.link); } });
+    $('#refshare').addEventListener('click', () => shareApp(r.link));
+  } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
 
 function logout(expired = false) {
   S.token = null; S.user = null; S.children = []; S.childId = null; S.inbox = { items: [], count: 0, at: 0 };
@@ -477,7 +552,7 @@ async function googleDone(credential, mode) {
   const agree = $('#agree');
   if (mode === 'signup' && agree && !agree.checked) { msg.innerHTML = toast('err', 'Please tick the parent/guardian box first, then tap the Google button again.'); return; }
   try {
-    const r = await api('/auth/google', { method: 'POST', body: { credential, accepted_terms: mode === 'signup' && !!(agree && agree.checked), utm: utm(), as_teacher: false } });
+    const r = await api('/auth/google', { method: 'POST', body: { credential, accepted_terms: mode === 'signup' && !!(agree && agree.checked), utm: utm(), as_teacher: false, ref: refCode() } });
     S.token = r.token; store.set('cedar_token', r.token);
     await loadUser();
     if (r.note) alert(r.note);
@@ -509,6 +584,7 @@ function welcome(mode = 'signup') {
       </div>
       <p class="muted" style="font-size:.95rem;margin-top:0">👨‍👩‍👧 This is for <b>parents and guardians</b>. You'll make a safe profile for your child next.</p>
       <div id="msg"></div>
+      ${signup && refCode() ? '<div class="ok">🎁 A friend invited you! Confirm your email after sign-up to unlock free Premium days and 💎 gems.</div>' : ''}
       ${signup ? `<label class="check consent"><input id="agree" type="checkbox"><span>I am a parent or guardian aged 18+, and I agree to the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>` : ''}
       <div id="gwrap" hidden><div id="gbtn" class="gbtn"></div><div class="or"><span>or use your email</span></div></div>
       <form id="authform" novalidate>
@@ -521,12 +597,13 @@ function welcome(mode = 'signup') {
         <button class="btn block ${signup ? 'sun' : ''}" type="submit">${signup ? 'Create my account 🎉' : 'Log in'}</button>
       </form>
       <p class="center" style="margin:14px 0 0"><a href="#/plans">What's included? Free vs Premium →</a></p>
-      ${!signup ? '<p class="muted center" style="font-size:.9rem;margin:14px 0 0">Forgot your password? Email <a href="mailto:cedarvilleprivate@gmail.com">cedarvilleprivate@gmail.com</a> and we will help.</p>' : ''}
+      ${!signup ? '<p class="center" style="margin:14px 0 0"><button class="link" id="forgot">Forgot your password?</button></p>' : ''}
     </div>
     <p class="center">${installBtn()} <a class="btn ghost small" href="#/install">How to install</a></p>
     <p class="center"><a href="${SITE}index.html"${native ? ' target="_blank" rel="noopener"' : ''}>← Cedarville Schools website</a></p>`, { bar: false });
 
   $$('[data-mode]').forEach((b) => b.addEventListener('click', () => welcome(b.dataset.mode)));
+  if ($('#forgot')) $('#forgot').addEventListener('click', () => forgotFlow($('#email').value.trim()));
   setupGoogle(mode);
   if (mode === 'signup') track('signup_view', true);
   $('#authform').addEventListener('submit', async (ev) => {
@@ -540,7 +617,7 @@ function welcome(mode = 'signup') {
       if (!display_name) { msg.innerHTML = toast('err', 'Please tell us your name.'); return; }
       if (password.length < 8) { msg.innerHTML = toast('err', 'Your password needs at least 8 characters. A few random words work well!'); return; }
       if (!$('#agree').checked) { msg.innerHTML = toast('err', 'Please tick the box to confirm you are a parent or guardian.'); return; }
-      body.display_name = display_name; body.utm = utm(); body.as_teacher = !!($('#asteacher') && $('#asteacher').checked);
+      body.display_name = display_name; body.utm = utm(); body.ref = refCode(); body.as_teacher = !!($('#asteacher') && $('#asteacher').checked);
     }
     btn.disabled = true;
     try {
@@ -1119,7 +1196,7 @@ async function plansPage() {
   try { p = await api('/payments/plans'); } catch { /* shown below */ }
   render(`<div class="center">${brand()}<h1>Free & Premium ⭐</h1><p class="muted">Every child gets the daily quiz free, forever. Premium is for families who want more.</p></div>
     ${p ? `<div class="card">${compareTable(p.comparison)}</div>
-    <div class="card"><h2>Premium prices</h2>${p.plans.map((x) => `<div class="plan ${x.code === 'premium_yearly' ? 'best' : ''}"><div class="grow"><b>${esc(x.name)}</b> ${x.code === 'premium_yearly' ? '<span class="badge">Best value</span>' : ''}<br><span class="muted">${esc(x.blurb)}</span></div></div>`).join('')}
+    <div class="card">${['premium', 'family'].map((t) => `<h2>${t === 'family' ? '👨‍👩‍👧‍👦 Family prices <small class="muted">(more children)</small>' : 'Premium prices'}</h2>${p.plans.filter((x) => x.tier === t).map((x) => `<div class="plan ${x.code.endsWith('_yearly') ? 'best' : ''}"><div class="grow"><b>${esc(x.name)}</b> ${x.code.endsWith('_yearly') ? '<span class="badge">Best value</span>' : ''}<br><span class="muted">${esc(x.blurb)}</span></div></div>`).join('')}`).join('')}
       <p class="muted" style="font-size:.9rem">Pay securely with Paystack: card, bank transfer or USSD. Cancel any time by simply not renewing.</p></div>`
       : '<div class="card center"><p>Could not load the plans. Please check your internet and try again.</p></div>'}
     <a class="btn ${S.token ? 'sun' : ''} block" href="#/${S.token ? 'upgrade' : 'welcome'}">${S.token ? 'Upgrade in the Grown-ups area 🔒' : 'Create a free account'}</a><p></p>
@@ -1131,7 +1208,7 @@ async function upgradePage() {
   try { [plans, st] = await Promise.all([api('/payments/plans'), api('/payments/status').catch(() => null)]); S.user = await api('/auth/me'); }
   catch (e) { return fail(e); }
   const naira = (k) => '₦' + Math.round(k / 100).toLocaleString('en-NG');
-  let sel = (plans.plans.find((p) => p.code === 'premium_yearly') || plans.plans[0]).code;
+  let tier = 'premium', sel = 'premium_yearly';
   const premium = S.user.premium;
   const waText = encodeURIComponent('Hello Cedarville, I would like to subscribe to Cedarville Learning Premium.');
   render(`
@@ -1139,13 +1216,12 @@ async function upgradePage() {
     <div class="center"><h1>Unlock everything ⭐</h1>
       <p class="muted">${premium ? `Premium is active${st && st.valid_until ? ' until <b>' + new Date(st.valid_until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '</b>' : ''}. Extend any time.` : 'Everything your child needs to keep learning, every day.'}</p></div>
     <div class="card"><ul class="ticks">${plans.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
+    ${!premium && S.user.trial_available ? `<div class="card trialcard"><h3 style="margin-top:0">🎁 Try Premium free</h3><p class="muted" style="margin-top:0">Start a free trial. No payment, and it never renews by itself.</p>${S.user.email_verified ? '<button class="btn sun block" id="trialgo">Start my free trial</button>' : '<a class="btn block" href="#/grownups">✉️ Confirm your email first</a>'}</div>` : ''}
     <div id="msg"></div>
-    <div id="planlist" role="radiogroup" aria-label="Choose a plan">${plans.plans.map((p) => `
-      <button class="planpick ${p.code === sel ? 'on' : ''} ${p.code === 'premium_yearly' ? 'best' : ''}" role="radio" aria-checked="${p.code === sel}" data-code="${esc(p.code)}">
-        <span class="radio"></span>
-        <span class="grow"><b>${esc(p.name)}</b>${p.saving_pct ? `<span class="badge">Save ${p.saving_pct}%</span>` : ''}<br>
-          <span class="muted">${esc(p.blurb)}${p.saving_pct ? ` · about ${naira(p.per_month_kobo)} a month` : ''}</span></span>
-        <b class="pr">${naira(p.amount_kobo)}</b></button>`).join('')}</div>
+    <div class="seg" role="tablist" aria-label="Plan type"><button role="tab" class="on" data-tier="premium">⭐ Premium</button><button role="tab" data-tier="family">👨‍👩‍👧‍👦 Family</button></div>
+    <p class="muted center" id="tierhint" style="margin:6px 0">Up to ${'${'}'5'}</p>
+    <div id="planlist" role="radiogroup" aria-label="Choose a plan"></div>
+    ${referralCard()}
     <div class="card" id="redeemcard"><h3>🎟 Have a Premium code?</h3><p class="muted" style="margin-top:0">If the school gave you a code, enter it here to unlock Premium.</p><div id="rmsg"></div>
       <div class="row"><input id="rcode" type="text" autocapitalize="characters" autocomplete="off" placeholder="CED-XXXX-XXXX" style="text-transform:uppercase"><button class="btn small" id="rgo">Redeem</button></div></div>
     <div class="card trustbox">
@@ -1155,7 +1231,7 @@ async function upgradePage() {
       <div>💬 Questions? <a href="https://wa.me/2348137451764?text=${waText}" target="_blank" rel="noopener">Message the school on WhatsApp</a></div></div>
     <div class="paybar"><button class="btn sun block" id="pay">${plans.payments_enabled ? '' : '💬 '}</button></div>`, { bar: false });
   const label = () => { const p = plans.plans.find((x) => x.code === sel); $('#pay').innerHTML = plans.payments_enabled ? `Pay ${naira(p.amount_kobo)} securely 🔒` : '💬 Subscribe via WhatsApp'; };
-  label();
+  wireReferralCard();
   $('#rgo').addEventListener('click', async () => {
     const m = $('#rmsg'), code = $('#rcode').value.trim();
     if (!code) { m.innerHTML = toast('err', 'Please type your code.'); return; }
@@ -1165,7 +1241,25 @@ async function upgradePage() {
       m.innerHTML = toast('ok', `🎉 Premium unlocked for ${r.days} days!`); setTimeout(() => upgradePage(), 1600);
     } catch (e) { m.innerHTML = toast('err', e.message); }
   });
-  $$('.planpick').forEach((b) => b.addEventListener('click', () => { sel = b.dataset.code; $$('.planpick').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); label(); sfx.tap(); }));
+  const drawPlans = () => {
+    const list = plans.plans.filter((p) => p.tier === tier);
+    if (!list.some((p) => p.code === sel)) sel = (list.find((p) => p.code.endsWith('_yearly')) || list[0]).code;
+    $('#tierhint').textContent = tier === 'family' ? `Up to ${plans.family_max_children} children, every Premium feature.` : `Up to ${plans.premium_max_children} children, every Premium feature.`;
+    $('#planlist').innerHTML = list.map((p) => `
+      <button class="planpick ${p.code === sel ? 'on' : ''} ${p.code.endsWith('_yearly') ? 'best' : ''}" role="radio" aria-checked="${p.code === sel}" data-code="${esc(p.code)}">
+        <span class="radio"></span>
+        <span class="grow"><b>${esc(p.name)}</b>${p.saving_pct ? `<span class="badge">Save ${p.saving_pct}%</span>` : ''}<br>
+          <span class="muted">${esc(p.blurb)}${p.saving_pct ? ` · about ${naira(p.per_month_kobo)} a month` : ''}</span></span>
+        <b class="pr">${naira(p.amount_kobo)}</b></button>`).join('');
+    $$('.planpick').forEach((b) => b.addEventListener('click', () => { sel = b.dataset.code; drawPlans(); sfx.tap(); }));
+    label();
+  };
+  $$('[data-tier]').forEach((b) => b.addEventListener('click', () => { tier = b.dataset.tier; $$('[data-tier]').forEach((x) => x.classList.toggle('on', x === b)); drawPlans(); sfx.tap(); }));
+  drawPlans();
+  if ($('#trialgo')) $('#trialgo').addEventListener('click', async () => {
+    try { const r = await api('/premium/trial', { method: 'POST' }); S.user = await api('/auth/me'); sfx.win(); confetti(); $('#msg').innerHTML = toast('ok', `🎉 Premium is on for ${r.days} days!`); setTimeout(() => upgradePage(), 1600); }
+    catch (e) { $('#msg').innerHTML = toast('err', e.message); }
+  });
   $('#pay').addEventListener('click', async () => {
     if (!plans.payments_enabled) { window.open(`https://wa.me/2348137451764?text=${waText}%20Plan:%20${encodeURIComponent(sel)}`, '_blank', 'noopener'); return; }
     const btn = $('#pay'); btn.disabled = true;
@@ -1323,7 +1417,7 @@ async function grownups(query = '') {
       <a class="btn sun block" href="#/upgrade">${premium ? 'Extend Premium' : '⭐ Choose a plan'}</a><p></p>
       <p class="muted" style="font-size:.85rem">Secure payment by Paystack (card, bank transfer, USSD). We never see your card details. Each payment adds time to Premium; renew whenever you like. It does not renew by itself.</p>
     </div>
-    ${notifyCard()}${classCard()}${leagueCard()}${roleCard()}
+    ${verifyCard()}${referralCard()}${notifyCard()}${classCard()}${leagueCard()}${roleCard()}
     <div class="card"><h2>Account & safety</h2><div id="amsg2"></div>
       <button class="btn mint small" id="sharebtn">💬 Tell another parent</button> ${installBtn()} <a class="btn ghost small" href="#/install">How to install</a>
       ${S.user.has_password ? `<details style="margin-top:12px"><summary><b>Change password</b></summary>
@@ -1370,7 +1464,7 @@ async function grownups(query = '') {
     try { const r = await api('/payments/checkout', { method: 'POST', body: { plan_code: b.dataset.plan } }); location.href = r.authorization_url; }
     catch (e) { $('#msg').innerHTML = toast('err', e.message); b.disabled = false; }
   }));
-  wireNotifyCard(); wireClassCard(); wireLeagueCard(); wireRoleCard();
+  wireVerifyCard(); wireReferralCard(); wireNotifyCard(); wireClassCard(); wireLeagueCard(); wireRoleCard();
   if (params.get('go') === 'upgrade') { location.hash = '#/upgrade'; return; }
 }
 
@@ -1380,7 +1474,7 @@ function progressCard(c, p) {
   const dn = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
   return `<div style="border-top:2px solid #eef3fc;padding-top:12px;margin-top:12px">
     <div class="row"><span style="font-size:34px">${esc(c.avatar)}</span><div class="grow"><b>${esc(c.name)}</b> <span class="muted">· ${esc(c.level_label)}</span><br>
-    <span class="muted">⭐ ${c.stars} · 🔥 ${c.streak} · ${p.total_rounds} rounds · ${p.accuracy}% correct</span></div>
+    <span class="muted">⭐ ${c.stars} · 🔥 ${c.streak} · ${p.total_rounds} ${p.total_rounds === 1 ? 'round' : 'rounds'} · ${p.accuracy}% correct</span></div>
     <button class="link" data-del="${c.id}" aria-label="Remove ${esc(c.name)}">🗑</button></div>
     <div class="bars" aria-label="Stars per day">${p.days.map((d) => `<div class="${d.stars ? '' : 'z'}" style="height:${Math.max(4, (d.stars / max) * 100)}%" title="${d.stars} stars"></div>`).join('')}</div>
     <div class="barlbl">${p.days.map((d) => `<span>${dn[new Date(d.day + 'T12:00:00').getDay()]}</span>`).join('')}</div>
@@ -1444,6 +1538,11 @@ window.addEventListener('online', () => { const b = $('#offb'); if (b) b.remove(
 if ('serviceWorker' in navigator && !native && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.__cedar = { api, render, loading, fail, esc, $, $$, toast, S, brand, owl, feat, confetti, sfx, speak, store, track, native, SITE, refreshFeatures, gate };
+async function downloadFile(path, filename) {
+  const res = await fetch(API + path, { headers: { Authorization: 'Bearer ' + S.token } });
+  if (!res.ok) throw new ApiError('Could not download the file.', res.status);
+  const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+window.__cedar = { downloadFile, api, render, loading, fail, esc, $, $$, toast, S, brand, owl, feat, confetti, sfx, speak, store, track, native, SITE, refreshFeatures, gate };
 route();
 })();

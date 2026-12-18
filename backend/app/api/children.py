@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 
 from app.config import settings
 from app.database import get_session
-from app.deps import get_current_user, get_own_child, is_premium
+from app.deps import children_limit, get_current_user, get_own_child, is_premium
 from sqlmodel import delete
 
 from app.models import (MissedQuestion, LEVEL_LABELS, AssignmentResult, Attempt, Child, ClassMember, LeagueMember, LeagueProfile, User,
@@ -81,18 +81,21 @@ def list_children(user: User = Depends(get_current_user), session: Session = Dep
     premium = is_premium(session, user.id)
     return {
         "children": [child_out(c) for c in kids],
-        "max_children": settings.premium_max_children if premium else settings.free_max_children,
+        "max_children": children_limit(session, user.id),
     }
 
 
 @router.post("", status_code=201)
 def add_child(body: ChildIn, user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> dict:
     count = len(session.exec(select(Child).where(Child.parent_id == user.id)).all())
-    limit = settings.premium_max_children if is_premium(session, user.id) else settings.free_max_children
+    limit = children_limit(session, user.id)
     if count >= limit:
         raise HTTPException(402, f"Your plan allows {limit} child profile{'s' if limit != 1 else ''}. Upgrade to add more.")
     child = Child(parent_id=user.id, name=body.name.strip(), age=body.age,
                   level=level_for_age(body.age), avatar=body.avatar if body.avatar in STARTER_AVATARS else STARTER_AVATARS[0])
+    if user.pending_gems:  # referral gems that were waiting for a first profile
+        child.gems, user.pending_gems = user.pending_gems, 0
+        session.add(user)
     session.add(child)
     session.commit()
     session.refresh(child)

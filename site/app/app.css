@@ -369,3 +369,23 @@ input[type=date] { font: inherit; width: 100%; padding: 14px 16px; border-radius
 .weakcard .e { font-size: 34px; } .weakcard small { color: var(--muted); } .weakcard .go { font-weight: 700; color: var(--mint-dark); }
 .nrow.static { cursor: default; } .nrow.static:hover { border-color: #dbe7fb; background: #f4f8ff; }
 .lgnote { background: #efe9ff; border-radius: 16px; padding: 10px 14px; margin: 8px 0; }
+
+/* ---------- v2 polish: refer & earn, trial, softer motion, floating tab bar ---------- */
+.refcard { background: linear-gradient(135deg, #fff 30%, #f3edff); border-color: #e5dcff; }
+.refgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.refgrid > div { background: #f4f8ff; border-radius: 16px; padding: 10px; text-align: center; font-size: .95rem; }
+.refcode { text-align: center; font-size: 2rem; letter-spacing: 6px; font-weight: 700; color: var(--grape-dark); background: #fff; border: 3px dashed #cdbdfc; border-radius: 18px; padding: 8px; margin: 12px 0; user-select: all; }
+.trialcard { background: linear-gradient(135deg, #fff7d6, #ffe9a8); border-color: #ffd96b; }
+.tabs .inner { background: rgba(255,255,255,.94); border-radius: 30px; padding: 6px; box-shadow: 0 10px 30px rgba(26, 86, 219, .2); backdrop-filter: blur(10px); }
+.tab.on { background: linear-gradient(180deg, #eef6ff, #d9e9ff); }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+.screen > .card, .tiles > .tile, .screen > .weakcard, .screen > .gamebar, .nrow { animation: rise .4s both; }
+.tiles > .tile:nth-child(2) { animation-delay: .04s; } .tiles > .tile:nth-child(3) { animation-delay: .08s; } .tiles > .tile:nth-child(4) { animation-delay: .12s; }
+.tiles > .tile:nth-child(5) { animation-delay: .16s; } .tiles > .tile:nth-child(6) { animation-delay: .2s; }
+@media (hover: hover) { .tile:hover { transform: translateY(-3px) rotate(-.6deg); } .big-cta:hover { filter: brightness(1.05); } }
+button:disabled, .btn:disabled { opacity: .55; cursor: not-allowed; }
+input:focus, textarea:focus, select:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 4px rgba(26, 86, 219, .16); }
+::selection { background: #ffe08a; }
+.btn { letter-spacing: .2px; }
+
+.gamebar { flex-wrap: nowrap; gap: 6px; } .gamebar .gb { padding: 6px 10px; font-size: .95rem; } .gamebar .gshop { margin-left: auto; min-height: 40px; padding: 6px 16px; font-size: 1rem; box-shadow: 0 4px 0 var(--sun-dark); }

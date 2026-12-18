@@ -1,7 +1,7 @@
 /* Admin dashboard (lazy-loaded). Only the school admin sees every tab; "code staff" an admin added see only Codes. */
 (() => {
 'use strict';
-const { api, render, esc, $, $$, toast, S, brand, feat, sfx, confetti } = window.__cedar;
+const { api, render, esc, $, $$, toast, S, brand, feat, sfx, confetti, downloadFile } = window.__cedar;
 const isAdmin = () => !!(S.user && S.user.is_admin);
 
 const setupHtml = `    <h3>Setup check</h3>
@@ -170,7 +170,53 @@ function wirePeople() {
 }
 
 // ---------------------------------------------------------------- the page
-const TABS = [['overview', '📊 Overview'], ['codes', '🎟 Codes'], ['people', '👥 People'], ['content', '📝 Content']];
+const broadcastHtml = () => `<div class="card"><h2>📣 Email your parents</h2>
+  <p class="muted" style="margin-top:0">Sends through Brevo to everyone in the group who has not unsubscribed. Use it for school news, term dates and fee notices. Each email greets the parent by first name.</p>
+  <div id="bmsg"></div>
+  <label for="baud">Send to</label><select id="baud"></select>
+  <label for="bsub">Subject</label><input id="bsub" type="text" maxlength="150" placeholder="e.g. Second term starts on Monday">
+  <label for="btext">Message</label><textarea id="btext" rows="6" style="width:100%;font:inherit;border-radius:14px;border:3px solid #d7e4fa;padding:10px" placeholder="Leave a blank line between paragraphs. Type {name} to insert the parent's first name."></textarea>
+  <label for="btn">Button text <span class="muted" style="font-weight:400">(optional)</span></label><input id="btn" type="text" maxlength="40" placeholder="Open the app">
+  <label for="burl">Button link <span class="muted" style="font-weight:400">(optional, must start with https://)</span></label><input id="burl" type="url" placeholder="https://www.cedarvilleprivateschool.com/app/">
+  <p class="muted" id="bcap" style="font-size:.85rem"></p>
+  <div class="row"><button class="btn ghost small" id="btest">✉️ Send a test to me</button><button class="btn small sun" id="bsend">Send to everyone</button></div></div>
+  <div class="card"><h3 style="margin-top:0">Recent emails</h3><div id="blist"></div></div>
+  <div class="card"><h3 style="margin-top:0">Prefer Brevo's own campaign editor?</h3>
+  <p class="muted" style="margin-top:0">Download your parents as a file, import it in Brevo (Contacts, Import), then design and send a Campaign there. People who unsubscribed are left out.</p>
+  <button class="btn ghost small" id="bcsv">⬇️ Download parents list (CSV)</button></div>`;
+async function loadBroadcasts() {
+  try {
+    const b = await api('/admin/broadcasts');
+    $('#blist').innerHTML = b.broadcasts.length ? b.broadcasts.map((x) => `<div class="coderow"><div class="grow"><b>${esc(x.subject)}</b><br><small class="muted">${x.sent} of ${x.total} sent${x.remaining ? ` · ${x.remaining} waiting` : ' · done ✅'}</small></div>${x.remaining ? `<button class="btn small" data-cont="${x.id}">Send next batch</button>` : ''}</div>`).join('') : '<p class="muted">Nothing sent yet.</p>';
+    $$('[data-cont]', $('#blist')).forEach((btn) => btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try { await api(`/admin/broadcast/${btn.dataset.cont}/continue`, { method: 'POST' }); $('#bmsg').innerHTML = toast('ok', 'Sending the next batch. Refresh the list in a minute.'); setTimeout(loadBroadcasts, 8000); } catch (e) { $('#bmsg').innerHTML = toast('err', e.message); btn.disabled = false; }
+    }));
+  } catch { /* leave the list as it is */ }
+}
+async function wireBroadcast() {
+  const msg = $('#bmsg');
+  try {
+    const a = await api('/admin/audience');
+    $('#baud').innerHTML = a.audiences.map((x) => `<option value="${esc(x.key)}">${esc(x.label)} (${x.count})</option>`).join('');
+    $('#bcap').textContent = a.email_ready ? `Brevo's free plan allows about 300 emails a day, so each batch stops at ${a.daily_cap}. A longer list can be finished the next day with "Send next batch".` : '⚠️ Email is not set up yet: add BREVO_API_KEY and MAIL_FROM_EMAIL in Render.';
+  } catch (e) { msg.innerHTML = toast('err', e.message); }
+  const payload = (test) => ({ subject: $('#bsub').value.trim(), message: $('#btext').value.trim(), audience: $('#baud').value, test_only: test,
+    button_text: $('#btn').value.trim() || null, button_url: $('#burl').value.trim() || null });
+  $('#btest').addEventListener('click', async () => {
+    try { const r = await api('/admin/broadcast', { method: 'POST', body: payload(true) }); msg.innerHTML = toast('ok', `Test sent to ${r.sent_to}. Check your inbox.`); } catch (e) { msg.innerHTML = toast('err', e.message); }
+  });
+  $('#bsend').addEventListener('click', async () => {
+    const aud = $('#baud'), label = aud.options[aud.selectedIndex].text;
+    if (!$('#bsub').value.trim() || !$('#btext').value.trim()) { msg.innerHTML = toast('err', 'Please write a subject and a message first.'); return; }
+    if (!confirm(`Send this email to: ${label}?\n\nTip: press "Send a test to me" first. This cannot be undone.`)) return;
+    try { const r = await api('/admin/broadcast', { method: 'POST', body: payload(false) }); msg.innerHTML = toast('ok', `Sending to ${r.total} parents now. It continues in the background.`); sfx.win(); setTimeout(loadBroadcasts, 6000); loadBroadcasts(); }
+    catch (e) { msg.innerHTML = toast('err', e.message); }
+  });
+  $('#bcsv').addEventListener('click', async () => { try { await downloadFile('/admin/parents.csv', 'cedarville-parents.csv'); } catch (e) { msg.innerHTML = toast('err', e.message); } });
+  loadBroadcasts();
+}
+const TABS = [['overview', '📊 Overview'], ['codes', '🎟 Codes'], ['people', '👥 People'], ['broadcast', '📣 Email'], ['content', '📝 Content']];
 function show(segs) {
   const admin = isAdmin();
   const tabs = admin ? TABS : TABS.filter((t) => t[0] === 'codes');
@@ -180,6 +226,7 @@ function show(segs) {
     ${admin ? `<section data-panel="overview" ${tab === 'overview' ? '' : 'hidden'}><div class="card">${setupHtml}<hr class="hr">${adsHtml}</div></section>` : ''}
     <section data-panel="codes" ${tab === 'codes' ? '' : 'hidden'}>${codesHtml()}</section>
     ${admin ? `<section data-panel="people" ${tab === 'people' ? '' : 'hidden'}>${peopleHtml()}</section>
+    <section data-panel="broadcast" ${tab === 'broadcast' ? '' : 'hidden'}>${broadcastHtml()}</section>
     <section data-panel="content" ${tab === 'content' ? '' : 'hidden'}><div class="card">${questionsHtml}<hr class="hr">${reportsHtml}<hr class="hr">${videoHtml}</div></section>` : ''}
     <p class="center" style="margin-top:16px"><a class="btn ghost small" href="#/grownups">← Back to Grown-ups</a></p>`, { bar: false });
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => {
@@ -189,7 +236,7 @@ function show(segs) {
     history.replaceState(null, '', '#/admin/' + tab);
   }));
   wireCodes();
-  if (admin) { wireLegacy(); wirePeople(); }
+  if (admin) { wireLegacy(); wirePeople(); wireBroadcast(); }
 }
 
 window.__cedarAdmin = { show };

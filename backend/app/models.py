@@ -47,6 +47,12 @@ class User(SQLModel, table=True):
     teacher_status: str | None = Field(default=None, max_length=12, index=True)  # None | pending | approved | rejected
     staff_role: str | None = Field(default=None, max_length=12)  # None | codes  (can issue Premium codes, nothing else)
     email_reminders: bool | None = None  # None/True = receives reminder emails, False = unsubscribed
+    email_verified: bool | None = None   # proved by a one-time code (or by Google)
+    referral_code: str | None = Field(default=None, index=True, max_length=12)
+    referred_by: int | None = Field(default=None, index=True)
+    referral_rewarded: bool | None = None  # the friend verified their email, so both sides were rewarded
+    trial_used: bool | None = None
+    pending_gems: int | None = None        # gems waiting for a first child profile
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -275,3 +281,28 @@ class MissedQuestion(SQLModel, table=True):
     question_id: int = Field(index=True)
     misses: int = 1
     last_missed: datetime = Field(default_factory=utcnow)
+
+
+class EmailOtp(SQLModel, table=True):
+    """A one-time 6-digit code sent by email. Only a keyed hash of the code is stored."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    email: str = Field(index=True, max_length=200)
+    purpose: str = Field(max_length=10)  # verify | reset
+    code_hash: str = Field(max_length=64)
+    attempts: int = 0
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Broadcast(SQLModel, table=True):
+    """A message the admin sends to many parents. Progress is tracked in NotificationLog (kind 'bc<id>')."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    subject: str = Field(max_length=150)
+    body: str
+    audience: str = Field(max_length=12)
+    button_text: str | None = Field(default=None, max_length=40)
+    button_url: str | None = Field(default=None, max_length=300)
+    created_by: int | None = None
+    created_at: datetime = Field(default_factory=utcnow)

@@ -69,3 +69,15 @@ def game_state(child: Child, premium: bool) -> dict:
             "hearts": MAX_HEARTS if premium else settle_hearts(child), "max_hearts": MAX_HEARTS, "unlimited_hearts": premium,
             "next_heart_in": None if premium else seconds_to_next_heart(child),
             "refill_cost": REFILL_COST, "freeze_cost": FREEZE_COST}
+
+
+def award_family_gems(session, user, n: int) -> None:
+    """Gems for every child in the family; if there is no child yet they wait on the parent for the first profile."""
+    from sqlmodel import select
+    kids = session.exec(select(Child).where(Child.parent_id == user.id)).all()
+    if not kids:
+        user.pending_gems = (user.pending_gems or 0) + n
+        session.add(user)
+    for k in kids:
+        k.gems = (k.gems or 0) + n
+        session.add(k)

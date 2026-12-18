@@ -106,6 +106,19 @@ class Settings:
         self.mail_from_email: str = os.getenv("MAIL_FROM_EMAIL", "").strip()   # must be a verified sender in Brevo
         self.mail_from_name: str = os.getenv("MAIL_FROM_NAME", "Cedarville Private School").strip()
         self.cron_secret: str = os.getenv("CRON_SECRET", "").strip()           # protects POST /api/notify/run
+        # ---- growth: referrals, trial, family plan ----------------------------
+        self.trial_days: int = int(os.getenv("TRIAL_DAYS", "7"))
+        self.referral_friend_days: int = int(os.getenv("REFERRAL_FRIEND_DAYS", "7"))   # Premium the new family gets
+        self.referral_friend_gems: int = int(os.getenv("REFERRAL_FRIEND_GEMS", "20"))
+        self.referral_referrer_days: int = int(os.getenv("REFERRAL_REFERRER_DAYS", "3"))  # Premium the inviter gets per friend
+        self.referral_referrer_gems: int = int(os.getenv("REFERRAL_REFERRER_GEMS", "20"))
+        self.referral_max_rewards: int = int(os.getenv("REFERRAL_MAX_REWARDS", "10"))    # friends that earn rewards per family
+        self.family_max_children: int = int(os.getenv("FAMILY_MAX_CHILDREN", "10"))
+        self.broadcast_daily_cap: int = int(os.getenv("BROADCAST_DAILY_CAP", "250"))     # keep under Brevo's free 300/day
+        # Safety rails agreed with Brevo support: automated emails only go to addresses a parent has confirmed,
+        # and the promotional "invite friends" email stays off unless you switch it on.
+        self.email_unverified: bool = os.getenv("EMAIL_UNVERIFIED", "false").lower() == "true"
+        self.invite_emails: bool = os.getenv("INVITE_EMAILS", "false").lower() == "true"
         self.weekly_report_day: int = int(os.getenv("WEEKLY_REPORT_DAY", "6"))  # 0=Monday ... 6=Sunday
         self.api_public_url: str = os.getenv("API_PUBLIC_URL", "").rstrip("/")  # e.g. https://cedarville.onrender.com
 

@@ -17,8 +17,9 @@ import logging
 from google.auth.transport import requests as g_requests
 from google.oauth2 import id_token as g_id_token
 
-from app.models import (MissedQuestion, AIUsage, Assignment, AssignmentResult, Attempt, Child, ClassMember, Classroom, Question,
+from app.models import (EmailOtp, MissedQuestion, AIUsage, Assignment, AssignmentResult, Attempt, Child, ClassMember, Classroom, Question,
                         LeagueMember, LeagueProfile, Subscription, Transaction, User)
+from app import notify, referral
 from app.security import create_token, hash_password, password_problem, verify_password
 
 log = logging.getLogger("cedarville.auth")
@@ -43,6 +44,7 @@ class SignupIn(BaseModel):
     display_name: str = Field(min_length=1, max_length=80)
     utm: dict[str, str] | None = None
     as_teacher: bool = False
+    ref: str | None = Field(default=None, max_length=12)
 
     @field_validator("display_name")
     @classmethod
@@ -76,6 +78,8 @@ def _user_out(user: User, session: Session) -> dict:
         "staff_role": user.staff_role,
         "has_password": user.password_hash != NO_PASSWORD,
         "google": bool(user.google_sub),
+        "email_verified": bool(user.email_verified),
+        "trial_available": not user.trial_used and not is_premium(session, user.id),
     }
 
 
@@ -96,6 +100,8 @@ def signup(body: SignupIn, session: Session = Depends(get_session)) -> dict:
         **clean_utm(body.utm),
     )
     session.add(user)
+    session.flush()
+    referral.attach(session, user, body.ref)
     session.commit()
     session.refresh(user)
     return {"token": create_token(user.id), "user": _user_out(user, session)}
@@ -166,6 +172,7 @@ def delete_account(body: DeleteAccountIn, user: User = Depends(get_current_user)
             raise HTTPException(400, "Please type DELETE (in capital letters) to confirm.")
     elif not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "That password is not right.")
+    session.exec(delete(EmailOtp).where(EmailOtp.email == user.email))
     kids = session.exec(select(Child).where(Child.parent_id == user.id)).all()
     for k in kids:
         session.exec(delete(MissedQuestion).where(MissedQuestion.child_id == k.id))
@@ -220,6 +227,7 @@ class GoogleIn(BaseModel):
     accepted_terms: bool = False
     utm: dict[str, str] | None = None
     as_teacher: bool = False
+    ref: str | None = Field(default=None, max_length=12)
 
 
 @router.post("/google", dependencies=[Depends(rate_limit("google", 20))])
@@ -254,11 +262,17 @@ def google_login(body: GoogleIn, session: Session = Depends(get_session)) -> dic
                         display_name=(info.get("name") or email.split("@")[0]).strip()[:80] or "Parent",
                         teacher_status=teacher_status_for(email, body.as_teacher),
                         **clean_utm(body.utm))
+            session.add(user)
+            session.flush()
+            referral.attach(session, user, body.ref)
     if email in settings.admin_emails:
         user.is_admin = True
     user.teacher_status = teacher_status_for(email, body.as_teacher, user.teacher_status)
+    user.email_verified = True  # Google has already confirmed this address
     session.add(user)
     session.commit()
+    referral.reward_if_due(session, user)
+    notify.welcome_if_due(session, user)
     session.refresh(user)
     out = {"token": create_token(user.id), "user": _user_out(user, session)}
     if note:

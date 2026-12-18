@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlmodel import Session, select
 
+from app.config import settings
 from app.database import get_session
 from app.models import Child, Subscription, User
 from app.security import decode_token
@@ -113,3 +114,14 @@ def rate_limit(key_prefix: str, limit: int, window: int = 60):
         bucket.append(now)
 
     return checker
+
+
+def children_limit(session: Session, user_id: int) -> int:
+    """How many child profiles this family may have: Free < Premium < Family."""
+    now = datetime.now(timezone.utc)
+    best = settings.free_max_children
+    for sub in session.exec(select(Subscription).where(Subscription.user_id == user_id)).all():
+        end = sub.current_period_end if sub.current_period_end.tzinfo else sub.current_period_end.replace(tzinfo=timezone.utc)
+        if end > now:
+            best = max(best, settings.family_max_children if sub.plan_code.startswith("family") else settings.premium_max_children)
+    return best

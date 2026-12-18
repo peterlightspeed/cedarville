@@ -21,6 +21,7 @@ def test_daily_reminder_and_unsubscribe(client):
     h = signup(client, "remind@example.com", "Ada")
     with Session(engine) as s:
         u = s.exec(__import__("sqlmodel").select(User).where(User.email == "remind@example.com")).one()
+        u.email_verified = True
         s.add(Child(parent_id=u.id, name="Tolu", age=5, level="nursery", streak=3, last_daily=date.today() - timedelta(days=1)))
         s.commit()
         uid = u.id
@@ -45,6 +46,7 @@ def test_weekly_report_summarises_the_week(client):
     signup(client, "weekly@example.com", "Wale")
     with Session(engine) as s:
         u = s.exec(__import__("sqlmodel").select(User).where(User.email == "weekly@example.com")).one()
+        u.email_verified = True
         kid = Child(parent_id=u.id, name="Femi", age=7, level="lower", streak=2, last_daily=date.today())
         s.add(kid); s.commit(); s.refresh(kid)
         for subj, c in (("maths", 5), ("english", 2)):
@@ -55,3 +57,14 @@ def test_weekly_report_summarises_the_week(client):
         assert "Femi" in notify.render_child_week(s, kid, date.today())
         out = notify.run_reminders(s, dry_run=True, force_weekly=True)
         assert out["weekly_report"] is True and out["would_send"] >= 1
+
+
+def test_unconfirmed_addresses_get_no_automated_email(client):
+    signup(client, "unconfirmed@example.com", "Uche")
+    with Session(engine) as s:
+        u = s.exec(__import__("sqlmodel").select(User).where(User.email == "unconfirmed@example.com")).one()
+        s.add(Child(parent_id=u.id, name="Ugo", age=5, level="nursery"))
+        s.commit()
+        assert notify._wants_email(u) is False
+        u.email_verified = True
+        assert notify._wants_email(u) is True

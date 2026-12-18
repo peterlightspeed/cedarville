@@ -57,12 +57,14 @@ def unsubscribe_url(user_id: int) -> str:
 # ---------------------------------------------------------------- email building / sending
 def render(title: str, lines: list[str], button_text: str, button_url: str, user_id: int) -> str:
     body = "".join(f'<p style="margin:0 0 12px;font-size:16px;line-height:1.5;color:#1f2937">{ln}</p>' for ln in lines)
+    button = (f'<p style="margin:20px 0"><a href="{html.escape(button_url)}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;'
+              f'border-radius:8px;font-weight:bold;display:inline-block">{html.escape(button_text)}</a></p>') if button_url and button_text else ""
     return f"""<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;overflow:hidden">
 <tr><td style="background:#14532d;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold">Cedarville Private School</td></tr>
 <tr><td style="padding:24px"><h2 style="margin:0 0 16px;font-size:20px;color:#14532d">{html.escape(title)}</h2>{body}
-<p style="margin:20px 0"><a href="{html.escape(button_url)}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold;display:inline-block">{html.escape(button_text)}</a></p></td></tr>
+{button}</td></tr>
 <tr><td style="padding:14px 24px;background:#f9fafb;font-size:12px;color:#6b7280">You get this because you have a Cedarville Learning account.
 <a href="{html.escape(unsubscribe_url(user_id))}" style="color:#6b7280">Unsubscribe</a></td></tr>
 </table></td></tr></table></body></html>"""
@@ -87,7 +89,8 @@ def send_email(to_email: str, to_name: str, subject: str, html_body: str) -> boo
 
 # ---------------------------------------------------------------- the daily job
 def _wants_email(u: User | None) -> bool:
-    return bool(u) and u.email_reminders is not False and not u.email.endswith("@deleted.invalid")
+    return (bool(u) and u.email_reminders is not False and not u.email.endswith("@deleted.invalid")
+            and bool(u.email_verified or settings.email_unverified))  # unconfirmed addresses can bounce, and bounces hurt the account
 
 
 def _already_sent(session: Session, user_id: int, kind: str, day: date) -> bool:
@@ -195,6 +198,10 @@ def run_reminders(session: Session, dry_run: bool = False, force_weekly: bool = 
             lines = [f"Hello {html.escape(parent.display_name)}, here is how the week went:"] + blocks
             _deliver(session, parent, "weekly", today, "Your child's week at Cedarville",
                      render("Weekly progress", lines, "See full progress", app_link + "#/grownups", parent.id), dry_run, out)
+    # ---- 5. invite-and-earn email: once, to engaged families with a confirmed email ------
+    out["invite_nudges"] = 0
+    if settings.invite_emails and today.weekday() in (1, 3, 5):  # off by default; a few days a week, small batches
+        out["invite_nudges"] = send_invite_nudges(session, dry_run, limit=40)
     log.info("Reminder run: %s", out)
     return out
 
@@ -287,3 +294,73 @@ def render_child_week(session: Session, child: Child, today: date) -> str:
     if w["practise"]:
         tips.append(f"Worth more practice: <b>{html.escape(w['practise'])}</b>")
     return head + f'<table style="font-size:15px;margin:4px 0">{table}</table>' + "".join(f"<p style='margin:2px 0 12px'>{t}</p>" for t in tips)
+
+
+# ---------------------------------------------------------------- one-time codes (OTP) by email
+def send_otp_email(to_email: str, to_name: str, code: str, purpose: str) -> bool:
+    what = "confirm your email address" if purpose == "verify" else "reset your password"
+    body = f"""<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif"><table width="100%"><tr><td align="center" style="padding:24px 12px">
+<table width="480" style="max-width:480px;background:#fff;border-radius:12px;overflow:hidden"><tr><td style="background:#14532d;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold">Cedarville Private School</td></tr>
+<tr><td style="padding:24px"><p style="font-size:16px;color:#1f2937;margin:0 0 12px">Use this code to {what}:</p>
+<p style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#14532d;margin:8px 0 16px">{html.escape(code)}</p>
+<p style="font-size:14px;color:#6b7280;margin:0">It works for 10 minutes. If you did not ask for it, you can ignore this email: nothing will change.</p></td></tr></table></td></tr></table></body></html>"""
+    return send_email(to_email, to_name, f"{code} is your Cedarville code", body)
+
+
+# ---------------------------------------------------------------- welcome + invite-and-earn emails
+def _ever_sent(session: Session, user_id: int, kind: str) -> bool:
+    return session.exec(select(NotificationLog).where(NotificationLog.user_id == user_id, NotificationLog.kind == kind)).first() is not None
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def welcome_if_due(session: Session, user: User) -> bool:
+    """Sent once, only after the address is proved with a one-time code (or Google), never to an unchecked address."""
+    if not user.email_verified or not _wants_email(user) or _ever_sent(session, user.id, "welcome"):
+        return False
+    first = html.escape((user.display_name or "there").split()[0])
+    lines = [f"Hello {first}, welcome to Cedarville Learning! 🎉",
+             "Here is the fastest way to get going:",
+             "<b>1.</b> Add your child's first name and age (no full names, no photos).",
+             "<b>2.</b> Open today's 5-question quiz. It takes just a few minutes and earns stars ⭐ and gems 💎.",
+             "<b>3.</b> Come back every day to grow the streak 🔥. We will send a gentle reminder and a short weekly progress note.",
+             f"🎁 <b>Share and earn:</b> invite another family from the Grown-ups area. When they join, you both get free Premium days and gems."]
+    ok = send_email(user.email, user.display_name, "Welcome to Cedarville Learning 🎈",
+                    render("Welcome aboard!", lines, "Open Cedarville Learning", settings.app_url, user.id))
+    if ok:
+        session.add(NotificationLog(user_id=user.id, kind="welcome", day=school_today()))
+        session.commit()
+    return ok
+
+
+def send_invite_nudges(session: Session, dry_run: bool, limit: int = 40) -> int:
+    """One email, ever, to families who already use the app: invite friends, earn Premium days and gems."""
+    from app import referral  # local import: referral imports this module
+    today, count = school_today(), 0
+    for u in session.exec(select(User).where(User.email_verified == True).order_by(User.id)).all():  # noqa: E712
+        if count >= limit:
+            break
+        if not _wants_email(u) or _ever_sent(session, u.id, "invite_nudge"):
+            continue
+        if (datetime.now(timezone.utc) - _aware(u.created_at)).days < 3:
+            continue  # let them settle in first
+        kids = [k.id for k in session.exec(select(Child).where(Child.parent_id == u.id)).all()]
+        if not kids or session.exec(select(Attempt).where(Attempt.child_id.in_(kids))).first() is None:
+            continue  # only families who have actually played
+        if session.exec(select(User).where(User.referred_by == u.id)).first():
+            continue  # already inviting friends
+        count += 1
+        if dry_run or not email_configured():
+            continue
+        link = f"{settings.app_url}?ref={referral.ensure_code(session, u)}"
+        first = html.escape((u.display_name or "there").split()[0])
+        lines = [f"Hello {first},", "Is your child enjoying Cedarville Learning? Share it with a friend's family and you both win:",
+                 f"🎁 <b>You get</b> {settings.referral_referrer_days} days of Premium and {settings.referral_referrer_gems} 💎 for every child, for each friend who joins.",
+                 f"🎁 <b>Your friend gets</b> {settings.referral_friend_days} days of Premium and {settings.referral_friend_gems} 💎.",
+                 "Your personal invite link is below. Send it on WhatsApp, or find it any time in the Grown-ups area."]
+        if send_email(u.email, u.display_name, "Share Cedarville and earn free Premium 🎁", render("Invite a friend, earn a reward", lines, "Get my invite link", link, u.id)):
+            session.add(NotificationLog(user_id=u.id, kind="invite_nudge", day=today))
+            session.commit()
+    return count

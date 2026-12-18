@@ -37,6 +37,8 @@ def plans() -> dict:
         "features": premium_features(settings),
         "comparison": comparison(settings),
         "payments_enabled": bool(settings.paystack_secret_key),
+        "premium_max_children": settings.premium_max_children,
+        "family_max_children": settings.family_max_children,
     }
 
 

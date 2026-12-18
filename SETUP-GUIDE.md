@@ -35,6 +35,7 @@ Render dashboard > your **cedarville** service > **Environment**. Add or check t
 | `API_PUBLIC_URL` | `https://cedarville.onrender.com` (your real Render address, no `/` at the end) |
 | `WEEKLY_REPORT_DAY` | `6` for Sunday (0 = Monday ... 5 = Saturday) |
 | `ADMIN_EMAILS` | your own email (so you can use the admin tools) |
+| `APP_URL` | `https://www.cedarvilleprivateschool.com/app/` (used in every email link and in invite links) |
 
 Save, and let Render redeploy.
 
@@ -89,7 +90,38 @@ You get numbers back, such as `"would_send": 3`. The first call may take up to a
 - **Friendlier free plan:** 2 child profiles, 3 practice rounds a day, 7 free subjects, 5 Cedar questions a day. If you ever typed your own `FREE_MAX_CHILDREN`, `FREE_PRACTICE_PER_DAY`, `FREE_SUBJECTS` or `FREE_AI_PER_DAY` in Render, those values win: change or delete them there to use the new defaults.
 - **League:** the computer buddies now score a bit lower, so a child who plays most days can reach the top 5. The League page has an **Invite friends** button (behind the grown-up check) that shares the app link by WhatsApp or the phone share sheet. More real children means fewer computer buddies, automatically.
 
-## 10. If something goes wrong
+## 10. Email codes (OTP) with Brevo
+Brevo now also sends one-time 6-digit codes. Nothing extra to set up beyond steps 2 and 3.
+- **Confirm email:** Grown-ups area > "Confirm your email" > Send me a code. The code lasts 10 minutes, allows 5 tries, and one new code can be asked for each minute.
+- **Forgot password:** on the Log in tab, tap "Forgot your password?", enter the email, then the code and a new password. This replaces the old "email the school" message.
+- Codes only work once `BREVO_API_KEY` and `MAIL_FROM_EMAIL` are set. Without them, the app says email codes are not switched on yet.
+- For codes to reach the inbox (not spam) do the domain step in section 2.3. This matters more for codes than for anything else.
+
+## 11. Refer and earn, free trial, family plan
+- **Refer and earn:** every parent has a personal invite link and code (Grown-ups and Upgrade pages, and the League "Invite friends" button). When a friend signs up with it and **confirms their email**, the friend gets **7 days Premium + 20 gems**, and the inviter gets **3 days Premium + 20 gems for every child**, up to 10 friends per family. No reward is paid until the email is confirmed, so fake sign-ups earn nothing. Change the amounts with `REFERRAL_FRIEND_DAYS`, `REFERRAL_FRIEND_GEMS`, `REFERRAL_REFERRER_DAYS`, `REFERRAL_REFERRER_GEMS`, `REFERRAL_MAX_REWARDS` in Render.
+- **Free trial:** the Upgrade page offers a once-only free Premium trial (`TRIAL_DAYS`, default 7) after the parent confirms their email.
+- **Family plan:** Premium allows `PREMIUM_MAX_CHILDREN` children (5); the new **Family** plan allows `FAMILY_MAX_CHILDREN` (10) at a better price per child. The prices are placeholders in `backend/app/plans.py` (Family: ₦3,500 a month, ₦9,000 a term, ₦27,000 a year). Edit the numbers there, in kobo, and push. Paystack and the WhatsApp fallback work for both plans automatically.
+
+## 12. Email all your parents at once
+Two ways, both from **Grown-ups > Admin > 📣 Email** (admin accounts only):
+1. **Send from the app (simple, good for school news):** choose who to send to, write a subject and message (blank line = new paragraph, `{name}` = first name), optionally add a button link, press **Send a test to me**, check your inbox, then **Send to everyone**. It greets each parent by first name, includes an Unsubscribe link, and skips anyone who unsubscribed. Brevo's free plan allows about 300 emails a day in total, so each batch stops at `BROADCAST_DAILY_CAP` (250). If the list is longer, press **Send next batch** tomorrow: it carries on where it stopped and never emails anyone twice.
+2. **Use Brevo's own campaign editor (best for designed newsletters and big lists):** press **Download parents list (CSV)**, then in Brevo go to Contacts > Import > upload the file, and create a Campaign to that list. People who unsubscribed in the app are already left out.
+- Use this for school notices and updates families expect. For pure advertising to people who never agreed to hear from you, get their permission first (Nigeria's data protection law, NDPA).
+- Best practice: do a **test** first, keep the subject short, and send in the morning.
+
+## 13. Welcome and invite emails (and keeping Brevo happy)
+- **Welcome email:** sent once, right after a parent confirms their email with the code (or signs in with Google). It is never sent to an address nobody has checked, because mail to mistyped addresses bounces and damages your Brevo reputation.
+- **Invite-and-earn email:** sent once, only to families who confirmed their email, have played at least one quiz, and joined 3+ days ago. It goes out a few days a week in small batches (40 at most) and contains their personal invite link.
+- **To stay in good standing with Brevo:** send from an address on your own domain with the domain authenticated (never a Gmail address), never send test emails in a loop, never import bought or old lists, and keep every email's Unsubscribe link.
+
+## 14. Brevo reinstated you "as an exception": the rules to keep
+Brevo restored sending on condition that you keep to what you told them: transactional emails and occasional notices to parents who signed up themselves, an unsubscribe link in every email, and your planned volume (about 100 a day, 300 at most). To stay safe the app now:
+- sends reminders and weekly reports **only to parents who confirmed their email** with a code (`EMAIL_UNVERIFIED=false`). Parents confirm in Grown-ups > Confirm your email.
+- keeps the promotional **invite-a-friend email switched off** (`INVITE_EMAILS=false`). The in-app invite link and rewards still work. Turn the email on only after a few weeks of clean sending.
+- To ask existing parents to confirm their email, use Admin > Email > audience "Parents who have not confirmed their email". Send a test to yourself first, and do this once, not repeatedly.
+- Never use Brevo for PLS Tech's own marketing from this account, and never send to a bought or old list.
+
+## 15. If something goes wrong
 | Problem | Fix |
 |---|---|
 | Workflow says `403` | `CRON_SECRET` in GitHub and Render are not exactly the same |
@@ -98,4 +130,6 @@ You get numbers back, such as `"would_send": 3`. The first call may take up to a
 | First request is very slow / times out | free Render server was asleep; the workflow retries by itself |
 | Emails go to spam | add the domain records in Brevo (step 2.3) |
 | Meta says "pixel not detected" | wait 10 minutes after the push, hard refresh, switch off ad blocker, check the site is the new version |
+| Invite link opens the wrong address | set `APP_URL` in Render to your app address |
+| No code email arrives | check the Brevo sender is verified, look in spam, and try again after a minute |
 | Bell shows nothing | the child has already done today's quiz and has no homework due: that is correct |
