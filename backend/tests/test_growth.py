@@ -14,7 +14,7 @@ from tests.conftest import signup
 def mailbox(monkeypatch):
     sent = []
     monkeypatch.setattr(notify, "email_configured", lambda: True)
-    monkeypatch.setattr(notify, "send_email", lambda to, name, subject, body: sent.append((to, subject, body)) or True)
+    monkeypatch.setattr(notify, "send_email", lambda to, name, subject, body, *_: sent.append((to, subject, body)) or True)
     return sent
 
 

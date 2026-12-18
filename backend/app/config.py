@@ -120,6 +120,7 @@ class Settings:
         self.email_unverified: bool = os.getenv("EMAIL_UNVERIFIED", "false").lower() == "true"
         self.invite_emails: bool = os.getenv("INVITE_EMAILS", "false").lower() == "true"
         self.weekly_report_day: int = int(os.getenv("WEEKLY_REPORT_DAY", "6"))  # 0=Monday ... 6=Sunday
+        self.mail_logo_url: str = os.getenv("MAIL_LOGO_URL", "").strip()  # leave empty to use the app logo
         self.api_public_url: str = os.getenv("API_PUBLIC_URL", "").rstrip("/")  # e.g. https://cedarville.onrender.com
 
 

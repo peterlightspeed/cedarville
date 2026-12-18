@@ -59,7 +59,7 @@ def _send_batch(broadcast_id: int) -> None:
                 continue
             if sent >= settings.broadcast_daily_cap:
                 break
-            if notify.send_email(u.email, u.display_name, b.subject, _html(b, u)):
+            if notify.send_email(u.email, u.display_name, b.subject, _html(b, u), u.id):
                 session.add(NotificationLog(user_id=u.id, kind=kind, day=notify.school_today()))
                 session.commit()
                 sent += 1

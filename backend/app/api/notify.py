@@ -61,6 +61,19 @@ def set_prefs(body: Prefs, user: User = Depends(get_current_user), session: Sess
     return {"email_reminders": user.email_reminders}
 
 
+@router.post("/unsubscribe")
+def unsubscribe_one_click(t: str = Query(""), session: Session = Depends(get_session)) -> dict:
+    """Gmail/Outlook's own Unsubscribe button posts here."""
+    uid = notify.user_from_unsubscribe_token(t)
+    user = session.get(User, uid) if uid else None
+    if not user:
+        raise HTTPException(400, "Invalid link.")
+    user.email_reminders = False
+    session.add(user)
+    session.commit()
+    return {"ok": True}
+
+
 @router.get("/unsubscribe", response_class=HTMLResponse)
 def unsubscribe(t: str = Query(""), session: Session = Depends(get_session)) -> HTMLResponse:
     uid = notify.user_from_unsubscribe_token(t)

@@ -121,7 +121,10 @@ Brevo restored sending on condition that you keep to what you told them: transac
 - To ask existing parents to confirm their email, use Admin > Email > audience "Parents who have not confirmed their email". Send a test to yourself first, and do this once, not repeatedly.
 - Never use Brevo for PLS Tech's own marketing from this account, and never send to a bought or old list.
 
-## 15. If something goes wrong
+## 15. How the emails look (logo and design)
+Every email (codes, reminders, weekly report, welcome, announcements) uses one design: green header with the school logo, big friendly title, a button, and a footer with Unsubscribe. The logo is loaded from your app address (`APP_URL` + `icons/school-logo.png`), so it shows once the new code is pushed and `APP_URL` is set. To use another logo, set `MAIL_LOGO_URL` in Render to any public https image address. Emails also carry Gmail/Outlook's own one-click Unsubscribe button.
+
+## 16. If something goes wrong
 | Problem | Fix |
 |---|---|
 | Workflow says `403` | `CRON_SECRET` in GitHub and Render are not exactly the same |

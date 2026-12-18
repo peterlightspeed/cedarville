@@ -55,27 +55,47 @@ def unsubscribe_url(user_id: int) -> str:
 
 
 # ---------------------------------------------------------------- email building / sending
-def render(title: str, lines: list[str], button_text: str, button_url: str, user_id: int) -> str:
-    body = "".join(f'<p style="margin:0 0 12px;font-size:16px;line-height:1.5;color:#1f2937">{ln}</p>' for ln in lines)
-    button = (f'<p style="margin:20px 0"><a href="{html.escape(button_url)}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;'
-              f'border-radius:8px;font-weight:bold;display:inline-block">{html.escape(button_text)}</a></p>') if button_url and button_text else ""
-    return f"""<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif">
-<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;overflow:hidden">
-<tr><td style="background:#14532d;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold">Cedarville Private School</td></tr>
-<tr><td style="padding:24px"><h2 style="margin:0 0 16px;font-size:20px;color:#14532d">{html.escape(title)}</h2>{body}
-{button}</td></tr>
-<tr><td style="padding:14px 24px;background:#f9fafb;font-size:12px;color:#6b7280">You get this because you have a Cedarville Learning account.
-<a href="{html.escape(unsubscribe_url(user_id))}" style="color:#6b7280">Unsubscribe</a></td></tr>
+def logo_url() -> str:
+    return settings.mail_logo_url or (settings.app_url + "icons/school-logo.png")
+
+
+def shell(title: str, inner: str, preheader: str = "", unsub: str = "") -> str:
+    """The one look every Cedarville email shares: logo header, clean card, friendly footer."""
+    pre = f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#eef6ff">{html.escape(preheader)}</div>' if preheader else ""
+    unsub_html = (f' &nbsp;·&nbsp; <a href="{html.escape(unsub)}" style="color:#6b7280;text-decoration:underline">Unsubscribe</a>' if unsub else "")
+    why = "You are receiving this because you have a Cedarville Learning account." if unsub else "This email was sent because of an action on your Cedarville Learning account."
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title></head>
+<body style="margin:0;padding:0;background:#eaf3ff;font-family:Arial,Helvetica,sans-serif">{pre}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eaf3ff"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 6px 24px rgba(20,83,45,.12)">
+<tr><td align="center" style="background:#14532d;background-image:linear-gradient(135deg,#14532d,#1f7a45);padding:26px 24px 22px">
+<img src="{html.escape(logo_url())}" width="72" height="72" alt="Cedarville Private School" style="display:block;border:0;border-radius:36px;background:#ffffff;padding:4px;margin:0 auto 10px">
+<div style="color:#ffffff;font-size:20px;font-weight:bold;letter-spacing:.2px">Cedarville Private School</div>
+<div style="color:#bbf7d0;font-size:13px;margin-top:4px">Learning made fun 🎈</div></td></tr>
+<tr><td style="padding:28px 28px 8px"><h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;color:#14532d">{html.escape(title)}</h1>{inner}</td></tr>
+<tr><td style="padding:8px 28px 24px"><div style="border-top:1px solid #e5e7eb;padding-top:14px;font-size:13px;line-height:1.6;color:#6b7280">
+Questions? Just reply to this email, or write to <a href="mailto:{html.escape(settings.mail_from_email or 'info@cedarvilleprivateschool.com')}" style="color:#166534">{html.escape(settings.mail_from_email or 'info@cedarvilleprivateschool.com')}</a>.</div></td></tr>
+<tr><td align="center" style="background:#f9fafb;padding:16px 20px;font-size:12px;line-height:1.6;color:#6b7280">{why}{unsub_html}<br>
+<a href="https://www.cedarvilleprivateschool.com" style="color:#6b7280">www.cedarvilleprivateschool.com</a></td></tr>
 </table></td></tr></table></body></html>"""
 
 
-def send_email(to_email: str, to_name: str, subject: str, html_body: str) -> bool:
+def render(title: str, lines: list[str], button_text: str, button_url: str, user_id: int, preheader: str = "") -> str:
+    body = "".join(f'<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#1f2937">{ln}</p>' for ln in lines)
+    button = (f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 14px"><tr><td align="center" bgcolor="#16a34a" style="border-radius:12px">'
+              f'<a href="{html.escape(button_url)}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:12px">'
+              f'{html.escape(button_text)} &rarr;</a></td></tr></table>') if button_url and button_text else ""
+    return shell(title, body + button, preheader or (lines[1] if len(lines) > 1 else title), unsubscribe_url(user_id))
+
+
+def send_email(to_email: str, to_name: str, subject: str, html_body: str, unsubscribe_user_id: int | None = None) -> bool:
     if not email_configured():
         log.info("[dry-run] would email %s: %s", to_email, subject)
         return False
     payload = {"sender": {"name": settings.mail_from_name, "email": settings.mail_from_email},
                "to": [{"email": to_email, "name": to_name or to_email}], "subject": subject, "htmlContent": html_body}
+    if unsubscribe_user_id:  # lets Gmail/Outlook show their own one-click Unsubscribe button
+        payload["headers"] = {"List-Unsubscribe": f"<{unsubscribe_url(unsubscribe_user_id)}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
     try:
         r = httpx.post(BREVO_URL, json=payload, headers={"api-key": settings.brevo_api_key, "accept": "application/json"}, timeout=20)
         if r.status_code >= 300:
@@ -105,7 +125,7 @@ def _deliver(session: Session, user: User, kind: str, day: date, subject: str, h
     if dry_run or not email_configured():
         out["would_send"] += 1
         return
-    if send_email(user.email, user.display_name, subject, html_body):
+    if send_email(user.email, user.display_name, subject, html_body, user.id):
         session.add(NotificationLog(user_id=user.id, kind=kind, day=day))
         session.commit()
         out["sent"] += 1
@@ -299,11 +319,10 @@ def render_child_week(session: Session, child: Child, today: date) -> str:
 # ---------------------------------------------------------------- one-time codes (OTP) by email
 def send_otp_email(to_email: str, to_name: str, code: str, purpose: str) -> bool:
     what = "confirm your email address" if purpose == "verify" else "reset your password"
-    body = f"""<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif"><table width="100%"><tr><td align="center" style="padding:24px 12px">
-<table width="480" style="max-width:480px;background:#fff;border-radius:12px;overflow:hidden"><tr><td style="background:#14532d;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold">Cedarville Private School</td></tr>
-<tr><td style="padding:24px"><p style="font-size:16px;color:#1f2937;margin:0 0 12px">Use this code to {what}:</p>
-<p style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#14532d;margin:8px 0 16px">{html.escape(code)}</p>
-<p style="font-size:14px;color:#6b7280;margin:0">It works for 10 minutes. If you did not ask for it, you can ignore this email: nothing will change.</p></td></tr></table></td></tr></table></body></html>"""
+    inner = (f'<p style="font-size:16px;line-height:1.6;color:#1f2937;margin:0 0 8px">Use this code to {what}:</p>'
+             f'<p style="font-size:38px;letter-spacing:8px;font-weight:bold;color:#14532d;margin:8px 0 16px;background:#f0fdf4;border-radius:12px;padding:14px;text-align:center">{html.escape(code)}</p>'
+             '<p style="font-size:14px;line-height:1.6;color:#6b7280;margin:0 0 14px">It works for 10 minutes. If you did not ask for it, you can ignore this email: nothing will change.</p>')
+    body = shell("Your code", inner, f"Your Cedarville code is {code}")
     return send_email(to_email, to_name, f"{code} is your Cedarville code", body)
 
 
@@ -328,7 +347,7 @@ def welcome_if_due(session: Session, user: User) -> bool:
              "<b>3.</b> Come back every day to grow the streak 🔥. We will send a gentle reminder and a short weekly progress note.",
              f"🎁 <b>Share and earn:</b> invite another family from the Grown-ups area. When they join, you both get free Premium days and gems."]
     ok = send_email(user.email, user.display_name, "Welcome to Cedarville Learning 🎈",
-                    render("Welcome aboard!", lines, "Open Cedarville Learning", settings.app_url, user.id))
+                    render("Welcome aboard!", lines, "Open Cedarville Learning", settings.app_url, user.id), user.id)
     if ok:
         session.add(NotificationLog(user_id=user.id, kind="welcome", day=school_today()))
         session.commit()
@@ -360,7 +379,7 @@ def send_invite_nudges(session: Session, dry_run: bool, limit: int = 40) -> int:
                  f"🎁 <b>You get</b> {settings.referral_referrer_days} days of Premium and {settings.referral_referrer_gems} 💎 for every child, for each friend who joins.",
                  f"🎁 <b>Your friend gets</b> {settings.referral_friend_days} days of Premium and {settings.referral_friend_gems} 💎.",
                  "Your personal invite link is below. Send it on WhatsApp, or find it any time in the Grown-ups area."]
-        if send_email(u.email, u.display_name, "Share Cedarville and earn free Premium 🎁", render("Invite a friend, earn a reward", lines, "Get my invite link", link, u.id)):
+        if send_email(u.email, u.display_name, "Share Cedarville and earn free Premium 🎁", render("Invite a friend, earn a reward", lines, "Get my invite link", link, u.id), u.id):
             session.add(NotificationLog(user_id=u.id, kind="invite_nudge", day=today))
             session.commit()
     return count

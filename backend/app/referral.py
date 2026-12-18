@@ -63,6 +63,6 @@ def reward_if_due(session: Session, user: User) -> bool:
             notify.send_email(inviter.email, inviter.display_name, "A friend joined Cedarville thanks to you! 🎉", notify.render(
                 "You earned a reward!", [f"Hello {inviter.display_name},", "A friend you invited just joined Cedarville Learning.",
                                          f"You and your children got <b>{settings.referral_referrer_gems} 💎</b> and <b>{settings.referral_referrer_days} days of Premium</b>. Thank you for sharing!"],
-                "Open the app", settings.app_url, inviter.id))
+                "Open the app", settings.app_url, inviter.id), inviter.id)
     session.commit()
     return True
